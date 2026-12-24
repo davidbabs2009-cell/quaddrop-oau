@@ -132,10 +132,14 @@ class QuadDropHandler(BaseHTTPRequestHandler):
         clean_path = url_path.lstrip("/")
         if clean_path in ("", "waitlist"):
             file_path = PUBLIC_DIR / "index.html"
+        elif clean_path == "admin":
+            file_path = PUBLIC_DIR / "app.html"
+        elif db.WAITLIST_ONLY and clean_path in ("app", "app.html"):
+            file_path = PUBLIC_DIR / "index.html"
         elif clean_path in ("safety", "terms"):
             file_path = PUBLIC_DIR / "safety.html"
         elif clean_path == "app" or not ("." in Path(clean_path).name):
-            file_path = PUBLIC_DIR / "app.html"
+            file_path = PUBLIC_DIR / "index.html" if db.WAITLIST_ONLY else PUBLIC_DIR / "app.html"
         else:
             file_path = (PUBLIC_DIR / clean_path).resolve()
             if not str(file_path).startswith(str(PUBLIC_DIR.resolve())):
@@ -252,6 +256,7 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     "currency": "NGN",
                     "symbol": "₦",
                     "production_mode": db.PRODUCTION_MODE,
+                    "waitlist_only": db.WAITLIST_ONLY,
                     "pricing": {
                         "seller_pass_ngn": db.SELLER_PASS_PRICE_NGN,
                         "seller_pass_days": db.SELLER_PASS_DAYS,
@@ -636,6 +641,15 @@ class QuadDropHandler(BaseHTTPRequestHandler):
 
     def handle_api_post(self, path: str):
         body = self.read_json_body()
+
+        if db.WAITLIST_ONLY and not (
+            path in ("/api/waitlist", "/api/auth/login", "/api/auth/logout")
+            or path.startswith("/api/admin/")
+        ):
+            raise APIError(
+                403,
+                "QuadDrop OAU Marketplace launches soon! Join the OAU waitlist to get early access.",
+            )
 
         if path == "/api/waitlist":
             full_name = str(body.get("full_name", "")).strip()

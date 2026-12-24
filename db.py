@@ -27,6 +27,7 @@ SELLER_PASS_DAYS = 30
 BUYER_FEE_NGN = 50
 
 PRODUCTION_MODE = os.environ.get("PRODUCTION_MODE", "false").strip().lower() in ("1", "true", "yes")
+WAITLIST_ONLY = os.environ.get("WAITLIST_ONLY", "false").strip().lower() in ("1", "true", "yes")
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "founder@student.oauife.edu.ng").strip().lower()
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "QuadDropFounder2026!")
 

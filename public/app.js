@@ -954,6 +954,15 @@ function openAuthModal(defaultMode = "login") {
       state.user = res.user;
       toast(`Welcome back, ${res.user.full_name.split(" ")[0]}!`, "success");
       closeModal();
+      if (state.meta?.waitlist_only && window.location.pathname === "/admin") {
+        if (state.user?.is_admin) {
+          updateHeaderWallet();
+          openAdminConsole("waitlist");
+        } else {
+          window.location.replace("/waitlist");
+        }
+        return;
+      }
       await refreshAll();
     } catch (err) {
       toast(err.message, "error");
@@ -2108,6 +2117,37 @@ async function init() {
 
   try {
     await Promise.all([loadMeta(), loadMe()]);
+    const isAdminRoute = window.location.pathname === "/admin";
+    if (state.meta?.waitlist_only && !isAdminRoute && !state.user?.is_admin) {
+      window.location.replace("/waitlist");
+      return;
+    }
+    if (state.meta?.waitlist_only && isAdminRoute) {
+      const container = document.getElementById("app-content");
+      if (container) {
+        container.innerHTML = `
+          <div class="empty-state" style="margin-top:24px;">
+            <div style="font-size:40px;">🛡️</div>
+            <h2>QuadDrop OAU Founder Admin</h2>
+            <p>Marketplace is currently in <strong>Waitlist-Only Pre-Launch Mode</strong>. Only you can access the Waitlist CSV, Top Referrers &amp; Revenue dashboard here.</p>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:14px;">
+              <button class="btn btn-primary" id="admin-portal-open" type="button">${state.user?.is_admin ? "Open Admin Console" : "Founder Admin Sign In"}</button>
+              <a href="/waitlist" class="btn btn-soft" style="text-decoration:none;">View Public Waitlist ↗</a>
+            </div>
+          </div>
+        `;
+        document.getElementById("admin-portal-open").addEventListener("click", () => {
+          if (state.user?.is_admin) openAdminConsole("waitlist");
+          else openAuthModal("login");
+        });
+      }
+      if (state.user?.is_admin) {
+        openAdminConsole("waitlist");
+      } else {
+        openAuthModal("login");
+      }
+      return;
+    }
     await Promise.all([loadRadar(), loadMyRuns()]);
     renderCurrentTab();
   } catch (err) {
