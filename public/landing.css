@@ -1068,6 +1068,119 @@ a {
   background: linear-gradient(90deg, var(--gold-500), var(--gold-400));
 }
 
+.wl-board-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  background: var(--tile);
+  padding: 4px;
+  border-radius: 14px;
+  margin-bottom: 14px;
+}
+
+.wl-tab-btn {
+  border: none;
+  background: transparent;
+  padding: 8px 10px;
+  border-radius: 11px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.wl-tab-btn.active {
+  background: var(--blue-900);
+  color: var(--gold-400);
+  box-shadow: 0 4px 12px -4px rgba(15, 33, 82, 0.35);
+}
+
+.wl-ref-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wl-ref-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.wl-ref-row.top {
+  background: linear-gradient(135deg, #fffbeb 0%, #f7f9fc 100%);
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.32);
+}
+
+.wl-ref-rank {
+  width: 28px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--blue-900);
+  flex-shrink: 0;
+}
+
+.wl-ref-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.wl-ref-name {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ink-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wl-ref-hall {
+  font-size: 11.5px;
+  color: var(--ink-mute);
+}
+
+.wl-ref-right {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.wl-ref-cnt {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--blue-900);
+}
+
+.wl-pass-pill {
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  background: #dcfce7;
+  color: #166534;
+  padding: 2px 7px;
+  border-radius: var(--pill);
+}
+
+.wl-ref-empty {
+  background: var(--paper);
+  border: 1px dashed var(--line);
+  border-radius: 14px;
+  padding: 16px;
+  font-size: 13px;
+  color: var(--ink-soft);
+  text-align: center;
+}
+
 .video-stage {
   background: #09132e;
   border-radius: 20px;

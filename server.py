@@ -1,8 +1,11 @@
+import csv
+import io
 import json
 import mimetypes
 import os
 import re
 import secrets
+from datetime import datetime, timezone
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -20,6 +23,15 @@ class APIError(Exception):
         super().__init__(message)
         self.status = status
         self.message = message
+
+
+def format_public_name(full_name: str) -> str:
+    parts = [p for p in str(full_name or "").strip().split() if p]
+    if not parts:
+        return "OAU Student"
+    if len(parts) == 1:
+        return parts[0]
+    return f"{parts[0]} {parts[-1][0].upper()}."
 
 
 def create_session(conn, user_id: int) -> str:
@@ -267,30 +279,134 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                 sellers = conn.execute(
                     "SELECT COUNT(*) AS c FROM waitlist WHERE role IN ('seller', 'both')"
                 ).fetchone()["c"]
+                unlocked = conn.execute(
+                    "SELECT COUNT(*) AS c FROM waitlist WHERE referral_count >= 3"
+                ).fetchone()["c"]
                 halls = conn.execute(
                     """
                     SELECT hall, COUNT(*) AS count
                     FROM waitlist
                     GROUP BY hall
                     ORDER BY count DESC, hall ASC
-                    LIMIT 6
+                    LIMIT 8
                     """
                 ).fetchall()
+                top_refs = conn.execute(
+                    """
+                    SELECT full_name, hall, referral_count
+                    FROM waitlist
+                    WHERE referral_count > 0
+                    ORDER BY referral_count DESC, id ASC
+                    LIMIT 10
+                    """
+                ).fetchall()
+            ref_board = [
+                {
+                    "rank": i + 1,
+                    "display_name": format_public_name(r["full_name"]),
+                    "hall": r["hall"],
+                    "referral_count": int(r["referral_count"]),
+                    "free_pass_unlocked": int(r["referral_count"]) >= 3,
+                }
+                for i, r in enumerate(top_refs)
+            ]
             return self.send_json(
                 200,
                 {
                     "total_count": total,
                     "sellers_count": sellers,
+                    "unlocked_free_pass_count": unlocked,
                     "hall_leaderboard": [dict(h) for h in halls],
+                    "referral_leaderboard": ref_board,
                 },
             )
 
         # ADMIN-ONLY ROUTES (HTTP 403 for non-admins!)
         if path == "/api/waitlist/list":
+            sort_mode = qs.get("sort", ["newest"])[0]
+            order_sql = (
+                "referral_count DESC, id ASC"
+                if sort_mode == "referrals"
+                else "id DESC"
+            )
             with db.get_conn() as conn:
                 self.require_admin(conn)
-                rows = conn.execute("SELECT * FROM waitlist ORDER BY id DESC LIMIT 200").fetchall()
-            return self.send_json(200, {"entries": [dict(r) for r in rows]})
+                rows = conn.execute(
+                    f"SELECT * FROM waitlist ORDER BY {order_sql} LIMIT 5000"
+                ).fetchall()
+                winners_count = conn.execute(
+                    "SELECT COUNT(*) AS c FROM waitlist WHERE referral_count >= 3"
+                ).fetchone()["c"]
+                total_refs = conn.execute(
+                    "SELECT COALESCE(SUM(referral_count), 0) AS s FROM waitlist"
+                ).fetchone()["s"]
+            return self.send_json(
+                200,
+                {
+                    "entries": [dict(r) for r in rows],
+                    "summary": {
+                        "total_count": len(rows),
+                        "winners_count": winners_count,
+                        "total_referrals": total_refs,
+                        "database_engine": db.DATABASE_ENGINE,
+                        "production_mode": db.PRODUCTION_MODE,
+                    },
+                },
+            )
+
+        if path == "/api/waitlist/export.csv":
+            with db.get_conn() as conn:
+                self.require_admin(conn)
+                rows = conn.execute(
+                    "SELECT * FROM waitlist ORDER BY referral_count DESC, id ASC"
+                ).fetchall()
+            buf = io.StringIO()
+            writer = csv.writer(buf)
+            writer.writerow(
+                [
+                    "RankByReferrals",
+                    "FullName",
+                    "Email",
+                    "WhatsApp",
+                    "Hall",
+                    "Role",
+                    "ReferralCode",
+                    "ReferredBy",
+                    "ReferralCount",
+                    "FreeSellerPassEarned",
+                    "JoinedUTC",
+                ]
+            )
+            for idx, r in enumerate(rows, start=1):
+                joined = datetime.fromtimestamp(
+                    int(r["created_at"]), tz=timezone.utc
+                ).strftime("%Y-%m-%d %H:%M:%S")
+                writer.writerow(
+                    [
+                        idx,
+                        r["full_name"],
+                        r["email"],
+                        r["whatsapp"],
+                        r["hall"],
+                        r["role"],
+                        r["referral_code"],
+                        r["referred_by"],
+                        r["referral_count"],
+                        "YES" if int(r["referral_count"]) >= 3 else "NO",
+                        joined,
+                    ]
+                )
+            csv_bytes = buf.getvalue().encode("utf-8-sig")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header(
+                "Content-Disposition", 'attachment; filename="quaddrop-oau-waitlist.csv"'
+            )
+            self.send_header("Content-Length", str(len(csv_bytes)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(csv_bytes)
+            return
 
         if path == "/api/revenue":
             ts = db.now_ts()
@@ -333,6 +449,8 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     "active_sellers": active_sellers,
                     "paid_orders": paid_orders,
                     "open_disputes": open_disputes,
+                    "database_engine": db.DATABASE_ENGINE,
+                    "production_mode": db.PRODUCTION_MODE,
                     "recent": [dict(r) for r in recent],
                 },
             )

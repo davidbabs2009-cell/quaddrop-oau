@@ -13,7 +13,7 @@ _DB_READY = False
 
 def ensure_db():
     global _DB_READY
-    if not _DB_READY or not db.DB_PATH.exists():
+    if not _DB_READY or (not db.IS_POSTGRES and not db.DB_PATH.exists()):
         db.init_db()
         _DB_READY = True
 

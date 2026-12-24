@@ -230,20 +230,35 @@
           </div>
         </div>
 
-        <!-- Right Column: OAU Hall Battle Leaderboard + Launch Video -->
+          <!-- Right Column: Live Referral & OAU Hall Leaderboard + Launch Video -->
         <div class="wl-side-col">
           <div class="wl-board-card">
             <div class="wl-board-head">
               <div>
-                <div class="radar-kicker">INTER-HALL RACE</div>
-                <h3>🏆 OAU Hall Waitlist Leaderboard</h3>
+                <div class="radar-kicker">LIVE OAU LEADERBOARDS</div>
+                <h3 id="wl-board-title">🏆 Top OAU Referrers</h3>
               </div>
-              <span class="ui-money wl-sellers-tag" id="wl-sellers">9 sellers ready</span>
+              <span class="ui-money wl-sellers-tag" id="wl-sellers">0 sellers ready</span>
             </div>
-            <p style="margin:0 0 14px;font-size:13px;color:#647496;">
-              Top halls get early campus activation &amp; launch-week giveaways!
-            </p>
-            <div id="wl-hall-bars" class="wl-bars"></div>
+
+            <div class="wl-board-tabs" role="tablist">
+              <button class="wl-tab-btn active" data-wl-tab="referrers" type="button">🏆 Top Referrers</button>
+              <button class="wl-tab-btn" data-wl-tab="halls" type="button">🏛️ Hall Battle</button>
+            </div>
+
+            <div id="wl-pane-referrers">
+              <p style="margin:0 0 12px;font-size:13px;color:#647496;">
+                Invite <strong>3+ OAU friends</strong> with your link to unlock your ₦1,000 1st Month Seller Pass free!
+              </p>
+              <div id="wl-ref-list" class="wl-ref-list"></div>
+            </div>
+
+            <div id="wl-pane-halls" class="hidden">
+              <p style="margin:0 0 12px;font-size:13px;color:#647496;">
+                Top halls get early campus activation &amp; launch-week giveaways!
+              </p>
+              <div id="wl-hall-bars" class="wl-bars"></div>
+            </div>
           </div>
 
           <div id="launch-video" class="video-card">
@@ -635,6 +650,17 @@
       }, 150);
     }
 
+    document.querySelectorAll("[data-wl-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tab = btn.dataset.wlTab;
+        document.querySelectorAll("[data-wl-tab]").forEach((b) => b.classList.toggle("active", b === btn));
+        document.getElementById("wl-pane-referrers").classList.toggle("hidden", tab !== "referrers");
+        document.getElementById("wl-pane-halls").classList.toggle("hidden", tab !== "halls");
+        document.getElementById("wl-board-title").textContent =
+          tab === "referrers" ? "🏆 Top OAU Referrers" : "🏛️ OAU Hall Waitlist Race";
+      });
+    });
+
     async function hydrateWaitlist() {
       try {
         const res = await fetch("/api/waitlist/stats");
@@ -642,22 +668,49 @@
         document.getElementById("wl-total").textContent = String(wl.total_count || 0);
         document.getElementById("wl-sellers").textContent = `${wl.sellers_count || 0} sellers ready`;
 
+        const refs = wl.referral_leaderboard || [];
+        const refEl = document.getElementById("wl-ref-list");
+        if (refs.length) {
+          refEl.innerHTML = refs
+            .map((r) => {
+              const medal = r.rank === 1 ? "🥇" : r.rank === 2 ? "🥈" : r.rank === 3 ? "🥉" : `#${r.rank}`;
+              return `
+                <div class="wl-ref-row ${r.rank <= 3 ? "top" : ""}">
+                  <div class="wl-ref-rank">${medal}</div>
+                  <div class="wl-ref-info">
+                    <div class="wl-ref-name">${esc(r.display_name)}</div>
+                    <div class="wl-ref-hall">${esc(r.hall)}</div>
+                  </div>
+                  <div class="wl-ref-right">
+                    <strong class="ui-money wl-ref-cnt">${r.referral_count} ${r.referral_count === 1 ? "invite" : "invites"}</strong>
+                    ${r.free_pass_unlocked ? `<span class="wl-pass-pill">🎁 FREE PASS</span>` : ""}
+                  </div>
+                </div>
+              `;
+            })
+            .join("");
+        } else {
+          refEl.innerHTML = `<div class="wl-ref-empty">Be the #1 OAU referrer! Join on the left and share your link with 3 friends to claim the top spot &amp; unlock your ₦1,000 Seller Pass free.</div>`;
+        }
+
         const halls = wl.hall_leaderboard || [];
         const maxVal = Math.max(1, ...halls.map((h) => h.count));
-        document.getElementById("wl-hall-bars").innerHTML = halls
-          .map((h, i) => {
-            const pct = Math.max(14, Math.round((h.count / maxVal) * 100));
-            return `
-              <div class="wl-bar-row">
-                <div class="wl-bar-top">
-                  <span>${i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : "📍"} ${esc(h.hall)}</span>
-                  <strong class="ui-money">${h.count}</strong>
-                </div>
-                <div class="wl-bar-track"><div class="wl-bar-fill ${i === 0 ? "gold" : ""}" style="width:${pct}%"></div></div>
-              </div>
-            `;
-          })
-          .join("");
+        document.getElementById("wl-hall-bars").innerHTML = halls.length
+          ? halls
+              .map((h, i) => {
+                const pct = Math.max(14, Math.round((h.count / maxVal) * 100));
+                return `
+                  <div class="wl-bar-row">
+                    <div class="wl-bar-top">
+                      <span>${i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : "📍"} ${esc(h.hall)}</span>
+                      <strong class="ui-money">${h.count}</strong>
+                    </div>
+                    <div class="wl-bar-track"><div class="wl-bar-fill ${i === 0 ? "gold" : ""}" style="width:${pct}%"></div></div>
+                  </div>
+                `;
+              })
+              .join("")
+          : `<div class="wl-ref-empty">No hall signups yet — join now to put your OAU hall at #1!</div>`;
       } catch (_) {}
     }
 

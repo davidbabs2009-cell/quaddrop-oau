@@ -1,10 +1,19 @@
 import hashlib
 import os
+import re
 import secrets
 import sqlite3
 import time
 from contextlib import contextmanager
 from pathlib import Path
+
+DATABASE_URL = (
+    os.environ.get("DATABASE_URL")
+    or os.environ.get("POSTGRES_URL")
+    or ""
+).strip()
+IS_POSTGRES = DATABASE_URL.startswith(("postgres://", "postgresql://"))
+DATABASE_ENGINE = "postgresql" if IS_POSTGRES else "sqlite"
 
 if os.environ.get("DB_PATH"):
     DB_PATH = Path(os.environ["DB_PATH"])
@@ -125,8 +134,233 @@ def is_valid_campus_email(email: str) -> bool:
     return domain.endswith(allowed_suffixes)
 
 
+def _translate_sql_for_pg(sql: str) -> tuple[str, bool]:
+    """Translate SQLite-style SQL (? placeholders, scalar MAX(0, ...)) to PostgreSQL."""
+    # Replace ? placeholders outside single-quoted string literals with %s
+    out = []
+    in_quote = False
+    i = 0
+    n = len(sql)
+    while i < n:
+        ch = sql[i]
+        if ch == "'":
+            out.append(ch)
+            if in_quote and i + 1 < n and sql[i + 1] == "'":
+                out.append("'")
+                i += 2
+                continue
+            in_quote = not in_quote
+        elif ch == "?" and not in_quote:
+            out.append("%s")
+        else:
+            out.append(ch)
+        i += 1
+    pg_sql = "".join(out)
+
+    # SQLite scalar MAX(0, expr) -> PostgreSQL GREATEST(0, expr)
+    pg_sql = re.sub(r"\bMAX\s*\(\s*0\s*,", "GREATEST(0,", pg_sql, flags=re.IGNORECASE)
+
+    # Auto-add RETURNING id for INSERTs on tables with serial id PK (all except sessions)
+    stripped = pg_sql.strip().rstrip(";")
+    upper = stripped.upper()
+    wants_id = False
+    if upper.startswith("INSERT INTO ") and "RETURNING " not in upper:
+        m = re.match(r"INSERT\s+INTO\s+([a-zA-Z_][a-zA-Z0-9_]*)", stripped, flags=re.IGNORECASE)
+        if m and m.group(1).lower() != "sessions":
+            pg_sql = stripped + " RETURNING id"
+            wants_id = True
+    return pg_sql, wants_id
+
+
+class PgCursorWrapper:
+    def __init__(self, cur, lastrowid: int | None = None):
+        self._cur = cur
+        self.lastrowid = lastrowid
+
+    def fetchone(self):
+        return self._cur.fetchone()
+
+    def fetchall(self):
+        return self._cur.fetchall()
+
+
+class PgConnectionWrapper:
+    def __init__(self, raw_conn):
+        self._conn = raw_conn
+
+    def execute(self, sql: str, params=()):
+        import psycopg2.extras
+
+        pg_sql, wants_id = _translate_sql_for_pg(sql)
+        cur = self._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute(pg_sql, tuple(params) if params is not None else ())
+        lastrowid = None
+        if wants_id:
+            row = cur.fetchone()
+            if row and "id" in row:
+                lastrowid = row["id"]
+        return PgCursorWrapper(cur, lastrowid)
+
+
+PG_SCHEMA_STATEMENTS = [
+    """
+    CREATE TABLE IF NOT EXISTS users (
+        id SERIAL PRIMARY KEY,
+        full_name TEXT NOT NULL,
+        email TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        salt TEXT NOT NULL,
+        university TEXT NOT NULL,
+        department TEXT NOT NULL,
+        matric_no TEXT NOT NULL,
+        hostel_zone TEXT NOT NULL DEFAULT 'Awolowo Hall (Awo)',
+        avatar_initials TEXT NOT NULL,
+        avatar_color TEXT NOT NULL DEFAULT '#1d4ed8',
+        wallet_balance_ngn INTEGER NOT NULL DEFAULT 0,
+        held_balance_ngn INTEGER NOT NULL DEFAULT 0,
+        seller_pass_until BIGINT NOT NULL DEFAULT 0,
+        is_admin INTEGER NOT NULL DEFAULT 0,
+        rating_sum DOUBLE PRECISION NOT NULL DEFAULT 5.0,
+        rating_count INTEGER NOT NULL DEFAULT 1,
+        completed_sales INTEGER NOT NULL DEFAULT 0,
+        completed_favors INTEGER NOT NULL DEFAULT 0,
+        completed_rentals INTEGER NOT NULL DEFAULT 0,
+        verified_edu INTEGER NOT NULL DEFAULT 1,
+        created_at BIGINT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS sessions (
+        token TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        expires_at BIGINT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS requests (
+        id SERIAL PRIMARY KEY,
+        type TEXT NOT NULL CHECK(type IN ('market', 'favor', 'rental')),
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        category TEXT NOT NULL,
+        condition TEXT NOT NULL DEFAULT '',
+        image_data TEXT NOT NULL DEFAULT '',
+        building TEXT NOT NULL,
+        exact_spot TEXT NOT NULL,
+        price_ngn INTEGER NOT NULL CHECK(price_ngn > 0),
+        buyer_fee_ngn INTEGER NOT NULL DEFAULT 50 CHECK(buyer_fee_ngn >= 0),
+        deposit_ngn INTEGER NOT NULL DEFAULT 0 CHECK(deposit_ngn >= 0),
+        duration_mins INTEGER NOT NULL DEFAULT 60,
+        status TEXT NOT NULL DEFAULT 'open'
+            CHECK(status IN ('open', 'accepted', 'in_progress', 'disputed', 'completed', 'cancelled')),
+        requester_id INTEGER NOT NULL REFERENCES users(id),
+        helper_id INTEGER REFERENCES users(id),
+        pickup_code TEXT NOT NULL,
+        return_code TEXT NOT NULL,
+        expires_at BIGINT NOT NULL,
+        accepted_at BIGINT,
+        picked_up_at BIGINT,
+        completed_at BIGINT,
+        created_at BIGINT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS messages (
+        id SERIAL PRIMARY KEY,
+        request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+        sender_id INTEGER NOT NULL REFERENCES users(id),
+        body TEXT NOT NULL,
+        is_system INTEGER NOT NULL DEFAULT 0,
+        created_at BIGINT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS wallet_transactions (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        request_id INTEGER REFERENCES requests(id) ON DELETE SET NULL,
+        tx_type TEXT NOT NULL,
+        amount_ngn INTEGER NOT NULL,
+        note TEXT NOT NULL,
+        provider TEXT NOT NULL DEFAULT 'QuadDrop Wallet',
+        created_at BIGINT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS platform_revenue (
+        id SERIAL PRIMARY KEY,
+        source_type TEXT NOT NULL CHECK(source_type IN ('seller_pass', 'buyer_fee')),
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        request_id INTEGER REFERENCES requests(id) ON DELETE SET NULL,
+        amount_ngn INTEGER NOT NULL,
+        note TEXT NOT NULL,
+        created_at BIGINT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS disputes (
+        id SERIAL PRIMARY KEY,
+        request_id INTEGER NOT NULL UNIQUE REFERENCES requests(id) ON DELETE CASCADE,
+        opened_by INTEGER NOT NULL REFERENCES users(id),
+        reason TEXT NOT NULL,
+        details TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open'
+            CHECK(status IN ('open', 'resolved_refund', 'resolved_release', 'resolved_forfeit_deposit')),
+        resolution_note TEXT NOT NULL DEFAULT '',
+        resolved_by INTEGER REFERENCES users(id),
+        created_at BIGINT NOT NULL,
+        resolved_at BIGINT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS reviews (
+        id SERIAL PRIMARY KEY,
+        request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+        reviewer_id INTEGER NOT NULL REFERENCES users(id),
+        reviewee_id INTEGER NOT NULL REFERENCES users(id),
+        stars INTEGER NOT NULL CHECK(stars BETWEEN 1 AND 5),
+        comment TEXT NOT NULL DEFAULT '',
+        created_at BIGINT NOT NULL,
+        UNIQUE(request_id, reviewer_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS waitlist (
+        id SERIAL PRIMARY KEY,
+        full_name TEXT NOT NULL,
+        email TEXT NOT NULL UNIQUE,
+        whatsapp TEXT NOT NULL,
+        hall TEXT NOT NULL,
+        role TEXT NOT NULL CHECK(role IN ('buyer', 'seller', 'both')),
+        referral_code TEXT NOT NULL UNIQUE,
+        referred_by TEXT NOT NULL DEFAULT '',
+        referral_count INTEGER NOT NULL DEFAULT 0,
+        created_at BIGINT NOT NULL
+    )
+    """,
+]
+
+
 @contextmanager
 def get_conn():
+    if IS_POSTGRES:
+        import psycopg2
+
+        dsn = DATABASE_URL
+        if dsn.startswith("postgres://"):
+            dsn = "postgresql://" + dsn[len("postgres://") :]
+        raw_conn = psycopg2.connect(dsn, connect_timeout=10)
+        wrapper = PgConnectionWrapper(raw_conn)
+        try:
+            yield wrapper
+            raw_conn.commit()
+        except Exception:
+            raw_conn.rollback()
+            raise
+        finally:
+            raw_conn.close()
+        return
+
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
@@ -143,8 +377,12 @@ def get_conn():
 
 def init_db():
     with get_conn() as conn:
-        conn.executescript(
-            """
+        if IS_POSTGRES:
+            for stmt in PG_SCHEMA_STATEMENTS:
+                conn.execute(stmt)
+        else:
+            conn.executescript(
+                """
             CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 full_name TEXT NOT NULL,
@@ -286,7 +524,7 @@ def init_db():
                 created_at INTEGER NOT NULL
             );
             """
-        )
+            )
 
         ensure_founder_admin(conn)
 
@@ -301,10 +539,19 @@ def init_db():
                 seed_waitlist_data(conn)
 
 
-def ensure_founder_admin(conn: sqlite3.Connection):
-    existing = conn.execute("SELECT id FROM users WHERE email = ?", (ADMIN_EMAIL,)).fetchone()
+def ensure_founder_admin(conn):
+    existing = conn.execute(
+        "SELECT id, password_hash, salt FROM users WHERE email = ?", (ADMIN_EMAIL,)
+    ).fetchone()
     if existing:
-        conn.execute("UPDATE users SET is_admin = 1 WHERE id = ?", (existing["id"],))
+        if not verify_password(ADMIN_PASSWORD, existing["password_hash"], existing["salt"]):
+            pw_hash, salt = hash_password(ADMIN_PASSWORD)
+            conn.execute(
+                "UPDATE users SET is_admin = 1, password_hash = ?, salt = ? WHERE id = ?",
+                (pw_hash, salt, existing["id"]),
+            )
+        else:
+            conn.execute("UPDATE users SET is_admin = 1 WHERE id = ?", (existing["id"],))
         return
     ts = now_ts()
     pw_hash, salt = hash_password(ADMIN_PASSWORD)

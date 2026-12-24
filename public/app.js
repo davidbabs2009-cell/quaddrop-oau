@@ -1845,8 +1845,8 @@ function openDisputeModal(req) {
   });
 }
 
-/* Founder Admin Console (Admin-Only: Revenue, Disputes, Waitlist CSV) */
-async function openAdminConsole(activeSection = "revenue") {
+/* Founder Admin Console (Admin-Only: Revenue, Disputes, Waitlist CSV, Top Referrers) */
+async function openAdminConsole(activeSection = "revenue", winnersOnly = false) {
   if (!state.user?.is_admin) {
     toast("Founder Admin sign-in required.", "error");
     return;
@@ -1858,7 +1858,24 @@ async function openAdminConsole(activeSection = "revenue") {
       api("/api/admin/disputes"),
     ]);
     const entries = wl.entries || [];
+    const summary = wl.summary || {};
     const disputes = disp.disputes || [];
+
+    const rankedReferrers = [...entries]
+      .sort((a, b) => (b.referral_count - a.referral_count) || (a.id - b.id))
+      .filter((w) => (winnersOnly ? w.referral_count >= 3 : w.referral_count > 0));
+    const winnersCount = summary.winners_count ?? entries.filter((w) => w.referral_count >= 3).length;
+    const isPg = (rev.database_engine || summary.database_engine) === "postgresql";
+    const isProd = Boolean(rev.production_mode ?? summary.production_mode);
+
+    const toWaLink = (phone, name, refs) => {
+      const digits = String(phone || "").replace(/\D/g, "");
+      const intl = digits.startsWith("0") ? "234" + digits.slice(1) : digits;
+      const msg = refs >= 3
+        ? `Hi ${name}! Congrats from QuadDrop OAU — you referred ${refs} friends and unlocked your 1st Month Seller Pass (₦1,000) FREE!`
+        : `Hi ${name}! Thanks for joining the QuadDrop OAU waitlist.`;
+      return `https://wa.me/${intl}?text=${encodeURIComponent(msg)}`;
+    };
 
     openModal(`
       <div class="modal-header">
@@ -1866,10 +1883,20 @@ async function openAdminConsole(activeSection = "revenue") {
         <button class="icon-close" id="close-modal-btn" type="button">✕</button>
       </div>
 
-      <div class="segmented">
-        <button class="seg-btn ${activeSection === "revenue" ? "active" : ""}" data-adm-tab="revenue" type="button">₦ Revenue</button>
-        <button class="seg-btn ${activeSection === "disputes" ? "active" : ""}" data-adm-tab="disputes" type="button">🚨 Disputes (${rev.open_disputes})</button>
-        <button class="seg-btn ${activeSection === "waitlist" ? "active" : ""}" data-adm-tab="waitlist" type="button">📋 Waitlist (${entries.length})</button>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 12px;">
+        <span style="font-size:11px;font-weight:800;padding:4px 10px;border-radius:999px;background:${isPg ? "#dcfce7" : "#fef3c7"};color:${isPg ? "#166534" : "#92400e"};">
+          ${isPg ? "🟢 Permanent Cloud Postgres" : "⚠️ Temporary SQLite"}
+        </span>
+        <span style="font-size:11px;font-weight:800;padding:4px 10px;border-radius:999px;background:${isProd ? "#dbeafe" : "#f1f5f9"};color:${isProd ? "#1e40af" : "#475569"};">
+          ${isProd ? "🔒 Production Mode" : "🧪 Demo/Dev Mode"}
+        </span>
+      </div>
+
+      <div class="segmented" style="grid-template-columns:repeat(4,1fr);">
+        <button class="seg-btn ${activeSection === "revenue" ? "active" : ""}" data-adm-tab="revenue" type="button">₦ Rev</button>
+        <button class="seg-btn ${activeSection === "waitlist" ? "active" : ""}" data-adm-tab="waitlist" type="button">📋 List (${entries.length})</button>
+        <button class="seg-btn ${activeSection === "referrers" ? "active" : ""}" data-adm-tab="referrers" type="button">🏆 Refs (${winnersCount})</button>
+        <button class="seg-btn ${activeSection === "disputes" ? "active" : ""}" data-adm-tab="disputes" type="button">🚨 (${rev.open_disputes})</button>
       </div>
 
       <div class="${activeSection === "revenue" ? "" : "hidden"}">
@@ -1939,9 +1966,12 @@ async function openAdminConsole(activeSection = "revenue") {
       </div>
 
       <div class="${activeSection === "waitlist" ? "" : "hidden"}">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin:0 0 10px;">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin:0 0 10px;">
           <strong style="font-size:14px;color:#0b1530;">${entries.length} OAU Waitlist Leads</strong>
-          <button class="btn btn-soft btn-sm" id="copy-wl-csv" type="button">Copy CSV</button>
+          <div style="display:flex;gap:6px;">
+            <a href="/api/waitlist/export.csv" download="quaddrop-oau-waitlist.csv" class="btn btn-primary btn-sm" style="text-decoration:none;">⬇ Download CSV</a>
+            <button class="btn btn-soft btn-sm" id="copy-wl-csv" type="button">Copy CSV</button>
+          </div>
         </div>
         <div class="tx-list" style="max-height:360px;overflow-y:auto;">
           ${
@@ -1952,9 +1982,12 @@ async function openAdminConsole(activeSection = "revenue") {
                 <div class="tx-item">
                   <div>
                     <div class="tx-note">${esc(w.full_name)} <span class="oau-tag">${esc(w.role.toUpperCase())}</span></div>
-                    <div class="tx-sub">${esc(w.hall)} · ${esc(w.whatsapp)} · ${w.referral_count} refs</div>
+                    <div class="tx-sub">${esc(w.hall)} · ${esc(w.email)} · ${esc(w.whatsapp)} · ${w.referral_count} refs</div>
                   </div>
-                  <div style="font-size:11px;font-weight:700;color:#153e90;">${esc(w.referral_code)}</div>
+                  <div style="text-align:right;flex-shrink:0;">
+                    <div style="font-size:11px;font-weight:700;color:#153e90;">${esc(w.referral_code)}</div>
+                    <a href="${toWaLink(w.whatsapp, w.full_name, w.referral_count)}" target="_blank" rel="noopener" style="font-size:11px;font-weight:700;color:#15803d;text-decoration:none;">WhatsApp ↗</a>
+                  </div>
                 </div>`
                   )
                   .join("")
@@ -1962,12 +1995,50 @@ async function openAdminConsole(activeSection = "revenue") {
           }
         </div>
       </div>
+
+      <div class="${activeSection === "referrers" ? "" : "hidden"}">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin:0 0 10px;">
+          <div>
+            <strong style="font-size:14px;color:#0b1530;">🏆 Referral Leaderboard</strong>
+            <div style="font-size:11.5px;color:#647496;">${winnersCount} student(s) unlocked Free Seller Pass (3+ invites)</div>
+          </div>
+          <button class="btn btn-sm ${winnersOnly ? "btn-primary" : "btn-soft"}" id="toggle-winners-btn" type="button">
+            ${winnersOnly ? "Showing 3+ Winners ✓" : "Filter: 3+ Winners"}
+          </button>
+        </div>
+        <div class="tx-list" style="max-height:360px;overflow-y:auto;">
+          ${
+            rankedReferrers.length
+              ? rankedReferrers
+                  .map((w, idx) => {
+                    const medal = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`;
+                    return `
+                <div class="tx-item">
+                  <div>
+                    <div class="tx-note">${medal} ${esc(w.full_name)} ${w.referral_count >= 3 ? `<span class="oau-tag" style="background:#dcfce7;color:#166534;">🎁 FREE PASS</span>` : ""}</div>
+                    <div class="tx-sub">${esc(w.hall)} · ${esc(w.whatsapp)} · ${esc(w.email)}</div>
+                  </div>
+                  <div style="text-align:right;flex-shrink:0;">
+                    <div class="tx-amt pos">${w.referral_count} ${w.referral_count === 1 ? "ref" : "refs"}</div>
+                    <a href="${toWaLink(w.whatsapp, w.full_name, w.referral_count)}" target="_blank" rel="noopener" style="font-size:11px;font-weight:700;color:#15803d;text-decoration:none;">DM Winner ↗</a>
+                  </div>
+                </div>`;
+                  })
+                  .join("")
+              : `<div class="empty-state"><p>${winnersOnly ? "No students have reached 3+ referrals yet." : "No referrals tracked yet."}</p></div>`
+          }
+        </div>
+      </div>
     `);
 
     document.getElementById("close-modal-btn").addEventListener("click", closeModal);
     document.querySelectorAll("[data-adm-tab]").forEach((btn) => {
-      btn.addEventListener("click", () => openAdminConsole(btn.dataset.admTab));
+      btn.addEventListener("click", () => openAdminConsole(btn.dataset.admTab, winnersOnly));
     });
+    const toggleWin = document.getElementById("toggle-winners-btn");
+    if (toggleWin) {
+      toggleWin.addEventListener("click", () => openAdminConsole("referrers", !winnersOnly));
+    }
     document.querySelectorAll("[data-resolve-id]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         try {
@@ -1986,9 +2057,9 @@ async function openAdminConsole(activeSection = "revenue") {
     const csvBtn = document.getElementById("copy-wl-csv");
     if (csvBtn) {
       csvBtn.addEventListener("click", () => {
-        const header = "Name,Email,WhatsApp,Hall,Role,ReferralCode,Referrals";
+        const header = "Name,Email,WhatsApp,Hall,Role,ReferralCode,ReferredBy,Referrals,FreePassUnlocked";
         const rows = entries.map((w) =>
-          [w.full_name, w.email, w.whatsapp, w.hall, w.role, w.referral_code, w.referral_count]
+          [w.full_name, w.email, w.whatsapp, w.hall, w.role, w.referral_code, w.referred_by, w.referral_count, w.referral_count >= 3 ? "YES" : "NO"]
             .map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`)
             .join(",")
         );
