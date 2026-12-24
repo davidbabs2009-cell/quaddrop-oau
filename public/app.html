@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f2152" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>QuadDrop OAU — Great Ife Student Marketplace (₦)</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700,900&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="desktop-frame">
+    <!-- Desktop Welcome & Quick Switcher Rail -->
+    <aside class="desktop-rail">
+      <a href="/" class="rail-brand" style="text-decoration:none;">
+        <img src="/icon.svg" alt="QuadDrop OAU" class="rail-logo" />
+        <div>
+          <h1>QuadDrop <span class="oau-pill">OAU · ₦</span></h1>
+          <p>Great Ife Marketplace + Quick Borrows</p>
+        </div>
+      </a>
+
+      <div class="rail-card">
+        <div class="rail-card-title">Live on OAU Market</div>
+        <div class="rail-stats-grid">
+          <div class="rail-stat">
+            <span class="rail-stat-val" id="rail-market-count">--</span>
+            <span class="rail-stat-label">Items for Sale</span>
+          </div>
+          <div class="rail-stat">
+            <span class="rail-stat-val ui-money" id="rail-rev-count">--</span>
+            <span class="rail-stat-label">Founder Revenue</span>
+          </div>
+        </div>
+        <div class="how-steps">
+          <div class="how-step"><span>1</span> Sellers unlock unlimited listings at <strong>₦1,000/mo</strong></div>
+          <div class="how-step"><span>2</span> Buyers pay <strong>+₦50</strong> Safe Buy fee &amp; inspect first</div>
+          <div class="how-step"><span>3</span> Confirm meetup QR → seller gets paid <strong>100%</strong></div>
+        </div>
+        <button id="rail-revenue-btn" class="btn btn-navy btn-block hidden" type="button" style="margin-top:14px;">
+          🛡️ Founder Admin Console
+        </button>
+      </div>
+
+      <div class="rail-card" id="rail-demo-card">
+        <div class="rail-card-title">Test Buying &amp; Selling in 1 Tap</div>
+        <p class="rail-hint">
+          Switch between verified OAU students below to list an item as one student and buy + confirm QR as another.
+        </p>
+        <div id="rail-demo-switcher" class="demo-switcher-list"></div>
+      </div>
+
+      <div style="font-size:12px;color:#647496;display:flex;justify-content:space-between;padding:0 6px;">
+        <a href="/safety" style="color:#153e90;font-weight:700;text-decoration:none;">Safe Meetup &amp; Terms</a>
+        <button id="rail-founder-login" type="button" style="background:none;border:none;color:#647496;font-weight:700;cursor:pointer;padding:0;">Founder Sign In</button>
+      </div>
+    </aside>
+
+    <!-- Main Mobile-First App Shell -->
+    <main class="app-shell">
+      <header class="app-header">
+        <a href="/" class="header-left" style="text-decoration:none;color:inherit;" title="Back to Landing Page">
+          <img src="/icon.svg" alt="QuadDrop OAU" class="header-logo" />
+          <div>
+            <div class="header-title">
+              QuadDrop <span class="oau-tag">OAU MARKET</span>
+            </div>
+            <div class="header-sub" id="header-campus">OAU Ile-Ife · Verified Only</div>
+          </div>
+        </a>
+        <div class="header-right">
+          <button id="header-wallet-btn" class="wallet-pill" type="button" title="Open Naira Wallet">
+            <span class="wallet-dot"></span>
+            <span id="header-balance" class="ui-money">Sign In</span>
+          </button>
+        </div>
+      </header>
+
+      <div id="app-content" class="app-content"></div>
+
+      <nav class="bottom-nav" aria-label="Main navigation">
+        <button class="nav-item active" data-tab="radar" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 9h16l-1.5 11H5.5L4 9Z"/><path d="M8 9V7a4 4 0 0 1 8 0v2"/>
+          </svg>
+          <span>Market</span>
+        </button>
+
+        <button class="nav-item" data-tab="runs" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>
+            <rect x="9" y="3" width="6" height="4" rx="1"/>
+            <path d="m9 14 2 2 4-4"/>
+          </svg>
+          <span>Orders</span>
+          <span class="nav-badge hidden" id="runs-badge">0</span>
+        </button>
+
+        <button class="nav-post-btn" id="open-post-btn" type="button" aria-label="Sell or Post">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+        </button>
+
+        <button class="nav-item" data-tab="wallet" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5"/>
+            <circle cx="16.5" cy="13.5" r="1.5"/>
+          </svg>
+          <span>Wallet ₦</span>
+        </button>
+
+        <button class="nav-item" data-tab="profile" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="8" r="4"/>
+            <path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/>
+          </svg>
+          <span>Me</span>
+        </button>
+      </nav>
+    </main>
+  </div>
+
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="modal-sheet" class="modal-sheet"></div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="/qr.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

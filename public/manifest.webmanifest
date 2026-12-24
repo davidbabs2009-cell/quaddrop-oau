@@ -1,0 +1,18 @@
+{
+  "name": "QuadDrop OAU — Campus Favors & 2-Hour Borrows (₦)",
+  "short_name": "QuadDrop OAU",
+  "description": "Fast micro-favors and 2-hour borrows for Great Ife (OAU) students. Paid instantly in Naira (₦).",
+  "start_url": "/app",
+  "display": "standalone",
+  "background_color": "#F5F7FF",
+  "theme_color": "#1E1B4B",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

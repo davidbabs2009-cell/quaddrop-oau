@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f2152" />
+  <title>QuadDrop OAU — Great Ife Student Marketplace + Quick Borrows (₦)</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700,900&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/landing.css" />
+</head>
+<body>
+  <!-- Sticky Clean Navbar -->
+  <header class="nav" id="main-nav">
+    <div class="nav-inner">
+      <a href="/" class="brand">
+        <img src="/icon.svg" alt="QuadDrop OAU" class="brand-mark" />
+        <span class="wordmark">QuadDrop</span>
+        <span class="oau-badge">OAU MARKET</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#waitlist" class="nav-link">Join Waitlist</a>
+        <a href="#launch-video" class="nav-link">Launch Video</a>
+        <a href="#categories" class="nav-link">Shop OAU</a>
+        <a href="#bonus" class="nav-link">Borrows &amp; Favors</a>
+        <a href="#safety" class="nav-link">Safety</a>
+      </nav>
+
+      <div class="nav-right">
+        <a href="#waitlist" class="nav-login">Waitlist</a>
+        <a href="/app" class="btn btn-royal">
+          <span>Open Market</span>
+          <span class="btn-arrow-glyph">→</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Marketplace-First Editorial Hero -->
+  <section class="hero">
+    <div class="hero-grid-bg" aria-hidden="true"></div>
+    <div class="hero-orb hero-orb-blue" aria-hidden="true"></div>
+    <div class="hero-orb hero-orb-gold" aria-hidden="true"></div>
+
+    <div class="container hero-layout">
+      <div class="hero-copy">
+        <div class="status-chip">
+          <span class="status-pulse"></span>
+          <span id="hero-live-text">Great Ife Marketplace · Verified Sellers (₦1,000/mo) · ₦50 Safe Buy</span>
+        </div>
+
+        <h1 class="hero-title">
+          Buy &amp; sell on OAU <span class="serif-accent">without scams.</span><br />
+          Inspect first, pay in <span class="money-accent">₦</span>.
+        </h1>
+
+        <p class="hero-sub">
+          The trusted marketplace built for Obafemi Awolowo University. Shop power banks,
+          past questions, hostel kettles, sneakers, and homemade parfaits from verified classmates —
+          with 2-hour borrows &amp; quick favors built right in.
+        </p>
+
+        <div class="hero-cta-row">
+          <a href="#waitlist" class="btn btn-gold btn-lg">
+            <span>Join the OAU Waitlist</span>
+            <span class="btn-arrow-glyph">→</span>
+          </a>
+          <a href="/app" class="btn btn-royal btn-lg">Try Live App</a>
+          <a href="#launch-video" class="btn btn-gold-soft btn-lg">▶ Watch Launch Video</a>
+        </div>
+
+        <div class="hero-metrics">
+          <div class="metric">
+            <strong class="ui-money" id="stat-market">8</strong>
+            <span>Items live on OAU</span>
+          </div>
+          <div class="metric-sep"></div>
+          <div class="metric">
+            <strong class="ui-money">₦1,000/mo</strong>
+            <span>Unlimited seller pass</span>
+          </div>
+          <div class="metric-sep"></div>
+          <div class="metric">
+            <strong class="ui-money">₦50</strong>
+            <span>Buyer Safe-Buy fee</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live OAU Marketplace Showcase Panel -->
+      <div class="radar-panel">
+        <div class="radar-header">
+          <div>
+            <div class="radar-kicker">LIVE OAU MARKETPLACE · ILE-IFE</div>
+            <div class="radar-heading">Fresh drops from verified students</div>
+          </div>
+          <a href="/app" class="radar-live-pill">
+            <span class="gold-dot"></span> Safe Buy ✓
+          </a>
+        </div>
+
+        <!-- 2x2 Real Live Marketplace Product Cards -->
+        <div id="market-preview-grid" class="market-preview-grid">
+          <div class="radar-loading">Loading live OAU listings…</div>
+        </div>
+
+        <!-- Side Attraction Teaser Strip -->
+        <a href="/app?type=rental" class="side-perk-strip">
+          <div>
+            <span class="sp-tag">SIDE PERK</span>
+            <strong>Need it for just 2 hours?</strong>
+            <span>Borrow power banks, calculators &amp; blazers →</span>
+          </div>
+        </a>
+
+        <a href="/app" class="radar-footer-link">
+          <span>Explore all OAU Market listings</span>
+          <strong>→</strong>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Quick Category Strip -->
+  <div class="ticker-strip">
+    <div class="container ticker-inner">
+      <a href="/app?category=gadgets" class="ticker-pill">🔋 Gadgets &amp; Power Banks</a>
+      <a href="/app?category=books" class="ticker-pill">📚 Past Questions &amp; Handouts</a>
+      <a href="/app?category=hostel" class="ticker-pill">🏠 Kettles, Lamps &amp; Camp Gas</a>
+      <a href="/app?category=snacks" class="ticker-pill">🍨 Parfaits, Small Chops &amp; Treats</a>
+      <a href="/app?category=fashion" class="ticker-pill">👟 Sneakers &amp; Campus Fashion</a>
+    </div>
+  </div>
+
+  <!-- Join the OAU Waitlist + Hall Leaderboard + Launch Video -->
+  <section id="waitlist" class="section section-waitlist">
+    <div class="container">
+      <div class="wl-grid">
+        <!-- Waitlist Signup Card -->
+        <div class="wl-card">
+          <div class="wl-top-row">
+            <span class="eyebrow" style="margin-bottom:0;">EARLY ACCESS · GREAT IFE</span>
+            <span class="wl-count-pill"><span class="gold-dot"></span> <strong id="wl-total">14</strong> OAU students joined</span>
+          </div>
+          <h2 class="wl-title">Join the OAU Waitlist</h2>
+          <p class="wl-sub">
+            Get first access when we launch across Great Ife. Invite <strong>3 OAU friends</strong> with your referral link to unlock your <strong>first month Seller Pass (₦1,000) FREE</strong>.
+          </p>
+
+          <form id="waitlist-form" class="wl-form">
+            <div class="wl-row-2">
+              <div class="wl-field">
+                <label>Full Name</label>
+                <input name="full_name" required placeholder="e.g. Adebayo Kolade" />
+              </div>
+              <div class="wl-field">
+                <label>WhatsApp Number</label>
+                <input name="whatsapp" required placeholder="e.g. 08012345678" />
+              </div>
+            </div>
+
+            <div class="wl-row-2">
+              <div class="wl-field">
+                <label>OAU or Personal Email</label>
+                <input name="email" type="email" required placeholder="name@student.oauife.edu.ng" />
+              </div>
+              <div class="wl-field">
+                <label>Your OAU Hall / Zone</label>
+                <select name="hall">
+                  <option value="Awolowo Hall (Awo)">Awolowo Hall (Awo)</option>
+                  <option value="Moremi Hall">Moremi Hall</option>
+                  <option value="Fajuyi Hall (Faj)">Fajuyi Hall (Faj)</option>
+                  <option value="Angola Hall">Angola Hall</option>
+                  <option value="Mozambique Hall (Moz)">Mozambique Hall (Moz)</option>
+                  <option value="ETF Hall">ETF Hall</option>
+                  <option value="Akintola Hall">Akintola Hall</option>
+                  <option value="Alumni Hall">Alumni Hall</option>
+                  <option value="Off-Campus / Town">Off-Campus / Town</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="wl-field">
+              <label>How will you use QuadDrop OAU?</label>
+              <div class="wl-role-pills">
+                <label class="role-opt">
+                  <input type="radio" name="role" value="both" checked />
+                  <span>⚡ Buy &amp; Sell</span>
+                </label>
+                <label class="role-opt">
+                  <input type="radio" name="role" value="seller" />
+                  <span>💼 Campus Seller (₦1k/mo)</span>
+                </label>
+                <label class="role-opt">
+                  <input type="radio" name="role" value="buyer" />
+                  <span>🛍️ Shopper</span>
+                </label>
+              </div>
+            </div>
+
+            <div id="wl-ref-banner" class="wl-ref-banner hidden"></div>
+            <div id="wl-error" class="wl-error hidden"></div>
+
+            <button class="btn btn-gold btn-lg" type="submit" style="width:100%;">
+              <span>Reserve My Spot on OAU Waitlist</span>
+              <span class="btn-arrow-glyph">→</span>
+            </button>
+          </form>
+
+          <!-- Viral Referral Success Box -->
+          <div id="wl-success" class="wl-success hidden">
+            <div class="wl-spot-badge" id="wl-spot-num">You're #15 on the OAU Waitlist!</div>
+            <h3 style="margin:8px 0 6px;color:#0b1530;">Unlock Your 1st Month Seller Pass FREE 🎁</h3>
+            <p style="margin:0 0 14px;font-size:14px;color:#3b4b70;">
+              Share your personal link on WhatsApp Status or hostel group chats. Once <strong>3 OAU friends</strong> join, your ₦1,000 Seller Pass is free on launch day!
+            </p>
+            <div class="wl-link-box">
+              <input id="wl-share-input" readonly />
+              <button id="wl-copy-btn" class="btn btn-royal" type="button">Copy</button>
+            </div>
+            <div class="wl-share-actions">
+              <a id="wl-wa-share" href="#" target="_blank" rel="noopener" class="btn btn-gold" style="flex:1;">Share on WhatsApp →</a>
+              <a href="/app" class="btn btn-gold-soft">Try Live Demo</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: OAU Hall Battle Leaderboard + Launch Video -->
+        <div class="wl-side-col">
+          <div class="wl-board-card">
+            <div class="wl-board-head">
+              <div>
+                <div class="radar-kicker">INTER-HALL RACE</div>
+                <h3>🏆 OAU Hall Waitlist Leaderboard</h3>
+              </div>
+              <span class="ui-money wl-sellers-tag" id="wl-sellers">9 sellers ready</span>
+            </div>
+            <p style="margin:0 0 14px;font-size:13px;color:#647496;">
+              Top halls get early campus activation &amp; launch-week giveaways!
+            </p>
+            <div id="wl-hall-bars" class="wl-bars"></div>
+          </div>
+
+          <div id="launch-video" class="video-card">
+            <div class="video-card-head">
+              <div>
+                <span class="sp-tag">OFFICIAL LAUNCH VIDEO · 9:16 REELS / STATUS</span>
+                <h3>Watch QuadDrop OAU in 26 Seconds</h3>
+              </div>
+              <a href="/quaddrop-oau-launch.mp4" download="QuadDrop-OAU-Launch-Video.mp4" class="btn btn-gold-soft" style="height:36px;padding:0 14px;font-size:12.5px;">
+                ⬇ Download MP4
+              </a>
+            </div>
+            <div class="video-stage">
+              <video controls playsinline preload="metadata" class="launch-video-el">
+                <source src="/quaddrop-oau-launch.mp4" type="video/mp4" />
+                Your browser does not support video playback.
+              </video>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Marketplace Categories Showcase -->
+  <section id="categories" class="section">
+    <div class="section-head">
+      <span class="eyebrow">Main Attraction · OAU Marketplace</span>
+      <h2>Everything students actually buy &amp; sell on Great Ife</h2>
+      <p>No more scrolling 50 noisy WhatsApp TV statuses or worrying if a seller is legit. Tap a category to shop nearby halls.</p>
+    </div>
+
+    <div class="cards-3">
+      <a href="/app?category=gadgets" class="feature-card">
+        <div class="fc-top">
+          <span class="fc-icon">🔋</span>
+          <span class="fc-price ui-money">₦3,500 – ₦25,000</span>
+        </div>
+        <h3>Gadgets, Power Banks &amp; Calculators</h3>
+        <p>Oraimo Traveller power banks, Casio fx-991EX ClassWiz calculators, chargers, AirPods, and laptop accessories right on campus.</p>
+        <span class="fc-foot">Shop Gadgets →</span>
+      </a>
+
+      <a href="/app?category=hostel" class="feature-card">
+        <div class="fc-top">
+          <span class="fc-icon">🏠</span>
+          <span class="fc-price ui-money">₦4,000 – ₦20,000</span>
+        </div>
+        <h3>Hostel Essentials &amp; Move-Out Deals</h3>
+        <p>Fast-boil electric kettles, rechargeable lamps, mini fans, camp gas cylinders, and mirrors from graduating finalists.</p>
+        <span class="fc-foot">Shop Hostel Gear →</span>
+      </a>
+
+      <a href="/app?category=books" class="feature-card">
+        <div class="fc-top">
+          <span class="fc-icon">📚</span>
+          <span class="fc-price ui-money">₦1,500 – ₦6,000</span>
+        </div>
+        <h3>Past Questions, Textbooks &amp; Lab Gear</h3>
+        <p>Clean MTH, CSC, CHM, and Law past-question bundles and textbooks directly from students who just finished the course.</p>
+        <span class="fc-foot">Shop Books →</span>
+      </a>
+
+      <a href="/app?category=snacks" class="feature-card gold-accent">
+        <div class="fc-top">
+          <span class="fc-icon">🍨</span>
+          <span class="fc-price ui-money">₦1,500 – ₦5,000</span>
+        </div>
+        <h3>Student Food Vendors &amp; Treats</h3>
+        <p>Order freshly chilled Greek yoghurt parfaits, shawarma, chin-chin, and pastries from verified student chefs in Moremi, Awo &amp; SUB.</p>
+        <span class="fc-foot">Order Treats →</span>
+      </a>
+
+      <a href="/app?category=fashion" class="feature-card gold-accent">
+        <div class="fc-top">
+          <span class="fc-icon">👟</span>
+          <span class="fc-price ui-money">₦5,000 – ₦30,000</span>
+        </div>
+        <h3>Sneakers, Perfumes &amp; Thrift Drops</h3>
+        <p>Clean kicks, corporate blazers, wristwatches, and student-owned clothing brands — test the fit at meetup before paying.</p>
+        <span class="fc-foot">Shop Fashion →</span>
+      </a>
+
+      <a href="/app" class="feature-card sell-cta-card">
+        <div class="fc-top">
+          <span class="fc-icon" style="background:rgba(251,191,36,0.2);">✨</span>
+          <span class="fc-price ui-money" style="background:#fbbf24;color:#09132e;">₦1,000/mo</span>
+        </div>
+        <h3 style="color:#fff;">Got something to sell on OAU?</h3>
+        <p style="color:rgba(226,232,240,0.88);">Activate your ₦1,000/month OAU Seller Pass for unlimited listings, Gold Verified Seller badge, and 0% commission — keep 100% of every sale.</p>
+        <span class="fc-foot" style="color:#fbbf24;">Become a Verified Seller →</span>
+      </a>
+    </div>
+  </section>
+
+  <!-- Side Attractions Section (2-Hr Borrows & Quick Favors) -->
+  <section id="bonus" class="section section-tinted">
+    <div class="container">
+      <div class="section-head">
+        <span class="eyebrow">Built-In Campus Side Perks</span>
+        <h2>Don’t want to buy it? Just borrow it — or grab a quick favor.</h2>
+        <p>Beyond buying &amp; selling, QuadDrop includes two extra student lifesavers right inside the same app.</p>
+      </div>
+
+      <div class="bonus-grid">
+        <div class="bonus-card">
+          <div class="bonus-head">
+            <span class="bonus-badge gold">SIDE ATTRACTION 01</span>
+            <span class="ui-money bonus-range">₦700 – ₦2,500</span>
+          </div>
+          <h3>🔄 2-Hour Borrows (With Refundable Hold)</h3>
+          <p>Why buy a brand-new calculator or suit jacket when you only need it for a 2-hour BOOC test or project defense? Borrow from a classmate nearby and get your safety hold refunded automatically on return.</p>
+          <div class="bonus-pills">
+            <span>⚡ Oraimo Power Bank · ₦700</span>
+            <span>🧮 Casio fx-991EX · ₦1,000</span>
+            <span>🧥 Defense Suit Jacket · ₦2,500</span>
+          </div>
+          <a href="/app?type=rental" class="btn btn-royal" style="margin-top:16px;">Explore 2-Hr Borrows →</a>
+        </div>
+
+        <div class="bonus-card">
+          <div class="bonus-head">
+            <span class="bonus-badge blue">SIDE ATTRACTION 02</span>
+            <span class="ui-money bonus-range">₦500 – ₦1,200 tip</span>
+          </div>
+          <h3>⚡ Quick Campus Favors</h3>
+          <p>Stuck reading in Awo or H.O.L? Pay a classmate already at New Buka, SUB, or Spider to grab food, print &amp; bind your PDF, or hold your clearance line spot for 20 minutes.</p>
+          <div class="bonus-pills">
+            <span>🍛 New Buka Food Run · ₦600</span>
+            <span>🖨️ SUB Print &amp; Drop · ₦500</span>
+            <span>⏳ Clearance Queue · ₦1,000</span>
+          </div>
+          <a href="/app?type=favor" class="btn btn-gold-soft" style="margin-top:16px;">Explore Quick Favors →</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Clean 3-Step Safe Buy Journey -->
+  <section id="steps" class="section">
+    <div class="section-head">
+      <span class="eyebrow">How Safe Buy Works</span>
+      <h2>Inspect in person first. Zero scams.</h2>
+      <p>Buying from a fellow OAU student shouldn't feel like a gamble. Here is how both sides stay 100% safe.</p>
+    </div>
+
+    <div class="timeline-grid">
+      <div class="t-card">
+        <div class="t-num">01</div>
+        <h3>Browse &amp; Tap "Buy Safely"</h3>
+        <p>Find what you want in Awo, Moremi, SUB, or BOOC. Tap Buy Safely so the seller holds the item for you while your Naira sits protected.</p>
+        <div class="t-preview">
+          <span class="t-tag">🔋 Oraimo 20,000mAh</span>
+          <strong class="ui-money">₦16,500</strong>
+        </div>
+      </div>
+
+      <div class="t-card">
+        <div class="t-num gold">02</div>
+        <h3>Meet on Campus &amp; Inspect</h3>
+        <p>Chat right inside QuadDrop, meet at a public OAU gate or hall, and check the item with your own eyes before releasing a single Naira.</p>
+        <div class="t-preview">
+          <span class="ui-money" style="font-weight:700;color:#0f2152;">OAU-D-9X4M2P</span>
+          <span class="t-check">Inspected ✓</span>
+        </div>
+      </div>
+
+      <div class="t-card">
+        <div class="t-num">03</div>
+        <h3>Confirm Code → Instant ₦</h3>
+        <p>Happy with it? Confirm the meetup QR code and the seller gets paid immediately. Not as described? Cancel for an instant 100% refund.</p>
+        <div class="t-preview">
+          <strong class="ui-money" style="color:#153e90;">+₦16,500 Paid</strong>
+          <span class="t-tag">Zero Fee ✓</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Clickable OAU Campus Halls -->
+  <section id="spots" class="section section-tinted">
+    <div class="container">
+      <div class="section-head">
+        <span class="eyebrow">Shop By OAU Location</span>
+        <h2>Tap your hall or faculty to see items nearby</h2>
+        <p>No shipping delays or waybill stress — meet a classmate 5 minutes from your room.</p>
+      </div>
+      <div id="spots-grid" class="spots-grid"></div>
+    </div>
+  </section>
+
+  <!-- Trust & Compact FAQ -->
+  <section id="safety" class="section">
+    <div class="safety-grid">
+      <div class="s-card">
+        <div class="s-icon">🎓</div>
+        <h3>OAU Students Only</h3>
+        <p>Every seller and buyer verifies with an OAU student email &amp; Matric Number.</p>
+      </div>
+      <div class="s-card">
+        <div class="s-icon">🔒</div>
+        <h3>Inspect-First Safe Buy</h3>
+        <p>Your Naira never touches the seller until you see the item and confirm the meetup code.</p>
+      </div>
+      <div class="s-card">
+        <div class="s-icon">💸</div>
+        <h3>Transparent Campus Pricing</h3>
+        <p>Sellers pay just ₦1,000/month for unlimited listings (0% sales cut). Buyers pay only +₦50 for Safe Buy protection.</p>
+      </div>
+      <div class="s-card">
+        <div class="s-icon">⭐</div>
+        <h3>Verified Ratings</h3>
+        <p>See every classmate's past sales, department, and star rating before meeting up.</p>
+      </div>
+    </div>
+
+    <div class="faq-wrap">
+      <div class="faq-left">
+        <span class="eyebrow">Quick answers</span>
+        <h3>Got questions?</h3>
+        <p>Open the market and test buying &amp; selling yourself with the built-in 1-tap OAU demo accounts.</p>
+      </div>
+      <div class="faq-right">
+        <div class="faq-item open">
+          <button class="faq-btn" type="button">
+            <span>How much does it cost to sell or buy on QuadDrop OAU?</span>
+            <span class="faq-ic">−</span>
+          </button>
+          <div class="faq-ans">Browsing is free. Buyers pay just <strong>+₦50</strong> on payment for inspect-first Safe Buy protection (refunded if cancelled before meetup). Sellers activate an <strong>OAU Monthly Seller Pass for ₦1,000/month</strong> to post unlimited items and keep 100% of every sale.</div>
+        </div>
+        <div class="faq-item">
+          <button class="faq-btn" type="button">
+            <span>What if I inspect an item at meetup and don't like it?</span>
+            <span class="faq-ic">+</span>
+          </button>
+          <div class="faq-ans">Simply tap "Cancel &amp; Refund" instead of confirming the meetup code — your full Naira amount returns instantly to your wallet.</div>
+        </div>
+        <div class="faq-item">
+          <button class="faq-btn" type="button">
+            <span>Where do I find 2-Hour Borrows &amp; Quick Favors?</span>
+            <span class="faq-ic">+</span>
+          </button>
+          <div class="faq-ans">Right inside the top tab switcher in the app! Switch between 🛍️ Market, 🔄 Borrows, and ⚡ Favors anytime in one tap.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Midnight Blue & Gold Architectural Footer -->
+  <footer class="footer">
+    <div class="footer-gold-line"></div>
+    <div class="container">
+      <div class="footer-cta-card">
+        <div>
+          <span class="footer-eyebrow">GREAT IFE · OAU MARKETPLACE</span>
+          <h2>Ready to shop or sell on OAU today?</h2>
+          <p>List your first item in 20 seconds or browse verified deals across campus.</p>
+        </div>
+        <a href="/app" class="btn btn-gold btn-lg">
+          <span>Open OAU Marketplace</span>
+          <span class="btn-arrow-glyph">→</span>
+        </a>
+      </div>
+
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a href="/" class="brand">
+            <img src="/icon.svg" alt="QuadDrop" class="brand-mark" />
+            <span class="wordmark" style="color:#fff;">QuadDrop</span>
+            <span class="oau-badge dark">OAU · ₦</span>
+          </a>
+          <p>The student-verified campus marketplace (plus quick borrows &amp; favors) for Obafemi Awolowo University, Ile-Ife.</p>
+        </div>
+
+        <div class="footer-cols">
+          <div class="f-col">
+            <div class="f-title">Explore</div>
+            <a href="/app">OAU Marketplace</a>
+            <a href="/app?type=rental">2-Hour Borrows</a>
+            <a href="/app?type=favor">Quick Favors</a>
+            <a href="/safety">Safe Meetup &amp; Terms</a>
+          </div>
+          <div class="f-col">
+            <div class="f-title">Popular Halls</div>
+            <a href="/app?building=Awolowo%20Hall%20(Awo)">Awolowo Hall</a>
+            <a href="/app?building=Moremi%20Hall">Moremi Hall</a>
+            <a href="/app?building=SUB%20(Students%27%20Union)">SUB</a>
+            <a href="/app?building=BOOC%20%2F%20Science">BOOC / Science</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>© 2026 QuadDrop OAU · Great Ife Student Marketplace</span>
+        <span>All amounts in Nigerian Naira (₦)</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    function esc(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function fmtNaira(n) {
+      return "₦" + Number(n || 0).toLocaleString("en-NG");
+    }
+
+    const navEl = document.getElementById("main-nav");
+    const syncNav = () => navEl.classList.toggle("is-scrolled", window.scrollY > 18);
+    window.addEventListener("scroll", syncNav, { passive: true });
+    syncNav();
+
+    document.querySelectorAll(".faq-item .faq-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const item = btn.closest(".faq-item");
+        const isOpen = item.classList.contains("open");
+        document.querySelectorAll(".faq-item").forEach((el) => {
+          el.classList.remove("open");
+          el.querySelector(".faq-ic").textContent = "+";
+        });
+        if (!isOpen) {
+          item.classList.add("open");
+          item.querySelector(".faq-ic").textContent = "−";
+        }
+      });
+    });
+
+    async function hydrate() {
+      try {
+        const [metaRes, marketRes] = await Promise.all([
+          fetch("/api/meta"),
+          fetch("/api/requests?scope=radar&type=market&sort=newest"),
+        ]);
+        const meta = await metaRes.json();
+        const market = await marketRes.json();
+
+        const mCount = meta.campus_stats?.market_items ?? 0;
+
+        document.getElementById("stat-market").textContent = String(mCount);
+        document.getElementById("hero-live-text").textContent =
+          `${mCount} Items Live on OAU Market · ₦1,000/mo Seller Pass · +₦50 Safe Buy`;
+
+        const icons = Object.fromEntries((meta.categories || []).map((c) => [c.id, c.icon]));
+        const grid = document.getElementById("market-preview-grid");
+        const top4 = (market.requests || []).slice(0, 4);
+
+        grid.innerHTML = top4.map((item) => `
+          <a href="/app" class="mp-card">
+            <div class="mp-vis cat-${esc(item.category)}">
+              ${item.image_data ? `<img src="${esc(item.image_data)}" alt="" />` : `<span>${icons[item.category] || "🛍️"}</span>`}
+              ${item.condition ? `<em class="mp-cond">${esc(item.condition)}</em>` : ""}
+            </div>
+            <div class="mp-body">
+              <strong class="mp-price ui-money">${fmtNaira(item.price_ngn)}</strong>
+              <div class="mp-title">${esc(item.title)}</div>
+              <div class="mp-loc">📍 ${esc(item.building)}</div>
+            </div>
+          </a>
+        `).join("");
+
+        const spotsGrid = document.getElementById("spots-grid");
+        spotsGrid.innerHTML = (meta.buildings || []).map((b) => `
+          <a href="/app?building=${encodeURIComponent(b)}" class="spot-pill">
+            <span class="spot-dot"></span>
+            <span>${esc(b)}</span>
+            <span class="spot-arr">→</span>
+          </a>
+        `).join("");
+      } catch (_) {}
+    }
+
+    /* Waitlist Referral Tracking & Submission */
+    const pageParams = new URLSearchParams(window.location.search);
+    const incomingRef = (pageParams.get("ref") || "").trim().toUpperCase();
+    if (incomingRef) {
+      const rb = document.getElementById("wl-ref-banner");
+      rb.textContent = `🎉 Invited with referral code ${incomingRef} — joining boosts your friend's Seller Pass reward!`;
+      rb.classList.remove("hidden");
+    }
+
+    if (window.location.pathname === "/waitlist") {
+      setTimeout(() => {
+        document.getElementById("waitlist")?.scrollIntoView({ behavior: "smooth" });
+      }, 150);
+    }
+
+    async function hydrateWaitlist() {
+      try {
+        const res = await fetch("/api/waitlist/stats");
+        const wl = await res.json();
+        document.getElementById("wl-total").textContent = String(wl.total_count || 0);
+        document.getElementById("wl-sellers").textContent = `${wl.sellers_count || 0} sellers ready`;
+
+        const halls = wl.hall_leaderboard || [];
+        const maxVal = Math.max(1, ...halls.map((h) => h.count));
+        document.getElementById("wl-hall-bars").innerHTML = halls
+          .map((h, i) => {
+            const pct = Math.max(14, Math.round((h.count / maxVal) * 100));
+            return `
+              <div class="wl-bar-row">
+                <div class="wl-bar-top">
+                  <span>${i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : "📍"} ${esc(h.hall)}</span>
+                  <strong class="ui-money">${h.count}</strong>
+                </div>
+                <div class="wl-bar-track"><div class="wl-bar-fill ${i === 0 ? "gold" : ""}" style="width:${pct}%"></div></div>
+              </div>
+            `;
+          })
+          .join("");
+      } catch (_) {}
+    }
+
+    document.getElementById("waitlist-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById("wl-error");
+      errBox.classList.add("hidden");
+      const payload = Object.fromEntries(new FormData(e.target));
+      if (incomingRef) payload.referred_by = incomingRef;
+      try {
+        const res = await fetch("/api/waitlist", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Could not join waitlist.");
+
+        const entry = data.entry;
+        const shareUrl = `${window.location.origin}/waitlist?ref=${encodeURIComponent(entry.referral_code)}`;
+        const waText = `Great Ife! Just joined the QuadDrop OAU Marketplace waitlist (Safe Buy + 2-Hr Borrows for OAU students in ₦). Join with my link so our hall (${entry.hall}) wins early access: ${shareUrl}`;
+
+        document.getElementById("waitlist-form").classList.add("hidden");
+        const succ = document.getElementById("wl-success");
+        succ.classList.remove("hidden");
+        document.getElementById("wl-spot-num").textContent = data.already_joined
+          ? `Welcome back! You're #${data.position} on the OAU Waitlist (${entry.referral_count}/3 referrals)`
+          : `🎉 You're #${data.position} on the OAU Waitlist!`;
+        document.getElementById("wl-share-input").value = shareUrl;
+        document.getElementById("wl-wa-share").href = `https://wa.me/?text=${encodeURIComponent(waText)}`;
+        hydrateWaitlist();
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.classList.remove("hidden");
+      }
+    });
+
+    document.getElementById("wl-copy-btn").addEventListener("click", () => {
+      const inp = document.getElementById("wl-share-input");
+      inp.select();
+      navigator.clipboard?.writeText(inp.value).catch(() => {});
+      document.getElementById("wl-copy-btn").textContent = "Copied ✓";
+      setTimeout(() => (document.getElementById("wl-copy-btn").textContent = "Copy"), 2000);
+    });
+
+    hydrate();
+    hydrateWaitlist();
+  </script>
+</body>
+</html>

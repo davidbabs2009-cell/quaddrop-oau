@@ -1,0 +1,1418 @@
+import json
+import mimetypes
+import os
+import re
+import secrets
+from http import cookies
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import db
+
+PUBLIC_DIR = Path(__file__).parent / "public"
+SESSION_COOKIE = "qd_session"
+SESSION_TTL = 60 * 60 * 24 * 14  # 14 days
+
+
+class APIError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+def create_session(conn, user_id: int) -> str:
+    token = secrets.token_urlsafe(32)
+    conn.execute(
+        "INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)",
+        (token, user_id, db.now_ts() + SESSION_TTL),
+    )
+    return token
+
+
+def get_request_by_id(conn, req_id: int, viewer_id: int | None):
+    row = conn.execute(db.REQUEST_SELECT + " WHERE r.id = ?", (req_id,)).fetchone()
+    if not row:
+        raise APIError(404, "Listing not found.")
+    return row, db.serialize_request(row, viewer_id)
+
+
+class QuadDropHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, format, *args):
+        print(f"[QuadDrop OAU] {self.address_string()} - {format % args}")
+
+    def send_json(self, status: int, data: dict, extra_headers: dict | None = None):
+        body = json.dumps(data).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def read_json_body(self) -> dict:
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        if length == 0:
+            return {}
+        if length > 2_500_000:
+            raise APIError(413, "Image or request payload is too large (max 2.5MB).")
+        raw = self.rfile.read(length)
+        try:
+            data = json.loads(raw.decode("utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError
+            return data
+        except Exception:
+            raise APIError(400, "Invalid JSON payload.")
+
+    def get_session_token(self) -> str | None:
+        raw_cookie = self.headers.get("Cookie")
+        if not raw_cookie:
+            return None
+        jar = cookies.SimpleCookie()
+        try:
+            jar.load(raw_cookie)
+        except Exception:
+            return None
+        morsel = jar.get(SESSION_COOKIE)
+        return morsel.value if morsel else None
+
+    def get_current_user(self, conn, required: bool = True):
+        token = self.get_session_token()
+        if not token:
+            if required:
+                raise APIError(401, "Please sign in with your OAU email.")
+            return None
+        row = conn.execute(
+            """
+            SELECT u.* FROM sessions s
+            JOIN users u ON u.id = s.user_id
+            WHERE s.token = ? AND s.expires_at > ?
+            """,
+            (token, db.now_ts()),
+        ).fetchone()
+        if not row and required:
+            raise APIError(401, "Session expired. Please sign in again.")
+        return row
+
+    def require_admin(self, conn):
+        user = self.get_current_user(conn, required=True)
+        if not user["is_admin"]:
+            raise APIError(403, "Founder admin access required.")
+        return user
+
+    def cookie_header(self, token: str | None) -> dict:
+        if token is None:
+            return {
+                "Set-Cookie": f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
+            }
+        return {
+            "Set-Cookie": f"{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL}"
+        }
+
+    def serve_static(self, url_path: str):
+        clean_path = url_path.lstrip("/")
+        if clean_path in ("", "waitlist"):
+            file_path = PUBLIC_DIR / "index.html"
+        elif clean_path in ("safety", "terms"):
+            file_path = PUBLIC_DIR / "safety.html"
+        elif clean_path == "app" or not ("." in Path(clean_path).name):
+            file_path = PUBLIC_DIR / "app.html"
+        else:
+            file_path = (PUBLIC_DIR / clean_path).resolve()
+            if not str(file_path).startswith(str(PUBLIC_DIR.resolve())):
+                self.send_json(403, {"error": "Forbidden"})
+                return
+            if not file_path.is_file():
+                self.send_json(404, {"error": "Not found"})
+                return
+
+        content = file_path.read_bytes()
+        ctype, _ = mimetypes.guess_type(str(file_path))
+        if file_path.suffix == ".webmanifest":
+            ctype = "application/manifest+json"
+        elif file_path.suffix == ".svg":
+            ctype = "image/svg+xml"
+        elif file_path.suffix == ".js":
+            ctype = "application/javascript; charset=utf-8"
+        elif file_path.suffix == ".css":
+            ctype = "text/css; charset=utf-8"
+        elif file_path.suffix == ".html":
+            ctype = "text/html; charset=utf-8"
+        elif file_path.suffix == ".mp4":
+            ctype = "video/mp4"
+        else:
+            ctype = ctype or "application/octet-stream"
+
+        total_len = len(content)
+        range_hdr = self.headers.get("Range")
+        if range_hdr and range_hdr.startswith("bytes="):
+            try:
+                spec = range_hdr.split("=", 1)[1].split(",", 1)[0].strip()
+                start_s, end_s = spec.split("-", 1)
+                start = int(start_s) if start_s else 0
+                end = int(end_s) if end_s else total_len - 1
+                end = min(end, total_len - 1)
+                if 0 <= start <= end:
+                    chunk = content[start : end + 1]
+                    self.send_response(206)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{total_len}")
+                    self.send_header("Content-Length", str(len(chunk)))
+                    self.end_headers()
+                    self.wfile.write(chunk)
+                    return
+            except Exception:
+                pass
+
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(total_len))
+        if file_path.name == "sw.js":
+            self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(content)
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if not path.startswith("/api/"):
+            return self.serve_static(path)
+
+        try:
+            self.handle_api_get(path, parse_qs(parsed.query))
+        except APIError as e:
+            self.send_json(e.status, {"error": e.message})
+        except Exception as e:
+            print(f"[QuadDrop ERROR] GET {path}: {e}")
+            self.send_json(500, {"error": "Internal server error."})
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        try:
+            self.handle_api_post(path)
+        except APIError as e:
+            self.send_json(e.status, {"error": e.message})
+        except Exception as e:
+            print(f"[QuadDrop ERROR] POST {path}: {e}")
+            self.send_json(500, {"error": "Internal server error."})
+
+    def handle_api_get(self, path: str, qs: dict):
+        if path == "/api/meta":
+            ts = db.now_ts()
+            with db.get_conn() as conn:
+                demos = []
+                if not db.PRODUCTION_MODE:
+                    demo_rows = conn.execute(
+                        """
+                        SELECT id, full_name, email, university, department, avatar_initials,
+                               avatar_color, wallet_balance_ngn, seller_pass_until
+                        FROM users WHERE is_admin = 0 ORDER BY id ASC LIMIT 4
+                        """
+                    ).fetchall()
+                    for r in demo_rows:
+                        d = dict(r)
+                        d["seller_pass_active"] = int(d["seller_pass_until"] or 0) > ts
+                        demos.append(d)
+
+                market_count = conn.execute(
+                    "SELECT COUNT(*) AS c FROM requests WHERE status = 'open' AND type = 'market'"
+                ).fetchone()["c"]
+                side_count = conn.execute(
+                    "SELECT COUNT(*) AS c FROM requests WHERE status = 'open' AND type IN ('rental', 'favor')"
+                ).fetchone()["c"]
+                total_volume = conn.execute(
+                    "SELECT COALESCE(SUM(price_ngn), 0) AS s FROM requests WHERE status = 'open'"
+                ).fetchone()["s"]
+
+            return self.send_json(
+                200,
+                {
+                    "currency": "NGN",
+                    "symbol": "₦",
+                    "production_mode": db.PRODUCTION_MODE,
+                    "pricing": {
+                        "seller_pass_ngn": db.SELLER_PASS_PRICE_NGN,
+                        "seller_pass_days": db.SELLER_PASS_DAYS,
+                        "buyer_fee_ngn": db.BUYER_FEE_NGN,
+                    },
+                    "universities": db.NIGERIAN_UNIVERSITIES,
+                    "buildings": db.CAMPUS_BUILDINGS,
+                    "market_categories": db.MARKET_CATEGORIES,
+                    "side_categories": db.SIDE_CATEGORIES,
+                    "categories": db.CATEGORIES,
+                    "dispute_reasons": db.DISPUTE_REASONS,
+                    "demo_accounts": demos,
+                    "campus_stats": {
+                        "market_items": market_count,
+                        "side_requests": side_count,
+                        "open_requests": market_count + side_count,
+                        "active_volume_ngn": total_volume,
+                    },
+                },
+            )
+
+        if path == "/api/waitlist/stats":
+            with db.get_conn() as conn:
+                total = conn.execute("SELECT COUNT(*) AS c FROM waitlist").fetchone()["c"]
+                sellers = conn.execute(
+                    "SELECT COUNT(*) AS c FROM waitlist WHERE role IN ('seller', 'both')"
+                ).fetchone()["c"]
+                halls = conn.execute(
+                    """
+                    SELECT hall, COUNT(*) AS count
+                    FROM waitlist
+                    GROUP BY hall
+                    ORDER BY count DESC, hall ASC
+                    LIMIT 6
+                    """
+                ).fetchall()
+            return self.send_json(
+                200,
+                {
+                    "total_count": total,
+                    "sellers_count": sellers,
+                    "hall_leaderboard": [dict(h) for h in halls],
+                },
+            )
+
+        # ADMIN-ONLY ROUTES (HTTP 403 for non-admins!)
+        if path == "/api/waitlist/list":
+            with db.get_conn() as conn:
+                self.require_admin(conn)
+                rows = conn.execute("SELECT * FROM waitlist ORDER BY id DESC LIMIT 200").fetchall()
+            return self.send_json(200, {"entries": [dict(r) for r in rows]})
+
+        if path == "/api/revenue":
+            ts = db.now_ts()
+            with db.get_conn() as conn:
+                self.require_admin(conn)
+                total_rev = conn.execute(
+                    "SELECT COALESCE(SUM(amount_ngn), 0) AS s FROM platform_revenue"
+                ).fetchone()["s"]
+                pass_rev = conn.execute(
+                    "SELECT COALESCE(SUM(amount_ngn), 0) AS s FROM platform_revenue WHERE source_type = 'seller_pass'"
+                ).fetchone()["s"]
+                buyer_rev = conn.execute(
+                    "SELECT COALESCE(SUM(amount_ngn), 0) AS s FROM platform_revenue WHERE source_type = 'buyer_fee'"
+                ).fetchone()["s"]
+                active_sellers = conn.execute(
+                    "SELECT COUNT(*) AS c FROM users WHERE is_admin = 0 AND seller_pass_until > ?",
+                    (ts,),
+                ).fetchone()["c"]
+                paid_orders = conn.execute(
+                    "SELECT COUNT(*) AS c FROM platform_revenue WHERE source_type = 'buyer_fee'"
+                ).fetchone()["c"]
+                open_disputes = conn.execute(
+                    "SELECT COUNT(*) AS c FROM disputes WHERE status = 'open'"
+                ).fetchone()["c"]
+                recent = conn.execute(
+                    """
+                    SELECT pr.*, u.full_name AS student_name
+                    FROM platform_revenue pr
+                    JOIN users u ON u.id = pr.user_id
+                    ORDER BY pr.created_at DESC, pr.id DESC
+                    LIMIT 30
+                    """
+                ).fetchall()
+            return self.send_json(
+                200,
+                {
+                    "total_revenue_ngn": total_rev,
+                    "seller_pass_revenue_ngn": pass_rev,
+                    "buyer_fee_revenue_ngn": buyer_rev,
+                    "active_sellers": active_sellers,
+                    "paid_orders": paid_orders,
+                    "open_disputes": open_disputes,
+                    "recent": [dict(r) for r in recent],
+                },
+            )
+
+        if path == "/api/admin/disputes":
+            with db.get_conn() as conn:
+                self.require_admin(conn)
+                rows = conn.execute(
+                    """
+                    SELECT d.*,
+                           r.title AS req_title, r.type AS req_type, r.price_ngn,
+                           r.buyer_fee_ngn, r.deposit_ngn, r.building,
+                           u_open.full_name AS opened_by_name,
+                           u1.full_name AS requester_name,
+                           u2.full_name AS helper_name
+                    FROM disputes d
+                    JOIN requests r ON r.id = d.request_id
+                    JOIN users u_open ON u_open.id = d.opened_by
+                    JOIN users u1 ON u1.id = r.requester_id
+                    LEFT JOIN users u2 ON u2.id = r.helper_id
+                    ORDER BY CASE d.status WHEN 'open' THEN 1 ELSE 2 END, d.created_at DESC
+                    LIMIT 50
+                    """
+                ).fetchall()
+            return self.send_json(200, {"disputes": [dict(r) for r in rows]})
+
+        if path == "/api/auth/me":
+            with db.get_conn() as conn:
+                user = self.get_current_user(conn, required=False)
+                return self.send_json(
+                    200, {"user": db.serialize_user(user) if user else None}
+                )
+
+        if path == "/api/requests":
+            req_type = qs.get("type", ["market"])[0]
+            building = qs.get("building", ["all"])[0]
+            category = qs.get("category", ["all"])[0]
+            scope = qs.get("scope", ["radar"])[0]
+            search = qs.get("q", [""])[0].strip().lower()
+            sort = qs.get("sort", ["newest"])[0]
+
+            with db.get_conn() as conn:
+                user = self.get_current_user(conn, required=False)
+                uid = user["id"] if user else None
+
+                clauses = []
+                params = []
+                if scope == "mine":
+                    if uid is None:
+                        raise APIError(401, "Sign in to view your orders & listings.")
+                    clauses.append("(r.requester_id = ? OR r.helper_id = ?)")
+                    params.extend([uid, uid])
+                else:
+                    clauses.append("r.status = 'open'")
+
+                if req_type in ("market", "favor", "rental"):
+                    clauses.append("r.type = ?")
+                    params.append(req_type)
+                elif req_type == "side":
+                    clauses.append("r.type IN ('rental', 'favor')")
+
+                if building and building != "all":
+                    clauses.append("r.building = ?")
+                    params.append(building)
+
+                if category and category != "all":
+                    clauses.append("r.category = ?")
+                    params.append(category)
+
+                if search:
+                    clauses.append(
+                        "(LOWER(r.title) LIKE ? OR LOWER(r.description) LIKE ? OR LOWER(r.building) LIKE ?)"
+                    )
+                    like = f"%{search}%"
+                    params.extend([like, like, like])
+
+                order_by = "r.created_at DESC"
+                if sort == "urgent":
+                    order_by = "r.expires_at ASC"
+                elif sort == "highest":
+                    order_by = "r.price_ngn DESC, r.created_at DESC"
+                elif sort == "lowest":
+                    order_by = "r.price_ngn ASC, r.created_at DESC"
+                elif scope == "mine":
+                    order_by = "CASE r.status WHEN 'disputed' THEN 1 WHEN 'in_progress' THEN 2 WHEN 'accepted' THEN 3 WHEN 'open' THEN 4 WHEN 'completed' THEN 5 ELSE 6 END, r.created_at DESC"
+
+                sql = db.REQUEST_SELECT
+                if clauses:
+                    sql += " WHERE " + " AND ".join(clauses)
+                sql += f" ORDER BY {order_by} LIMIT 80"
+
+                rows = conn.execute(sql, params).fetchall()
+                items = [db.serialize_request(r, uid) for r in rows]
+                return self.send_json(200, {"requests": items, "server_time": db.now_ts()})
+
+        m = re.fullmatch(r"/api/requests/(\d+)", path)
+        if m:
+            req_id = int(m.group(1))
+            with db.get_conn() as conn:
+                user = self.get_current_user(conn, required=False)
+                uid = user["id"] if user else None
+                is_adm = bool(user["is_admin"]) if user else False
+                row, data = get_request_by_id(conn, req_id, uid)
+
+                messages = []
+                if is_adm or (uid and (row["requester_id"] == uid or row["helper_id"] == uid)):
+                    msg_rows = conn.execute(
+                        """
+                        SELECT m.*, u.full_name AS sender_name, u.avatar_initials AS sender_initials,
+                               u.avatar_color AS sender_color
+                        FROM messages m
+                        JOIN users u ON u.id = m.sender_id
+                        WHERE m.request_id = ?
+                        ORDER BY m.created_at ASC, m.id ASC
+                        """,
+                        (req_id,),
+                    ).fetchall()
+                    messages = [dict(mr) for mr in msg_rows]
+
+                dispute = None
+                if is_adm or (uid and (row["requester_id"] == uid or row["helper_id"] == uid)):
+                    drow = conn.execute(
+                        """
+                        SELECT d.*, u.full_name AS opened_by_name
+                        FROM disputes d JOIN users u ON u.id = d.opened_by
+                        WHERE d.request_id = ?
+                        """,
+                        (req_id,),
+                    ).fetchone()
+                    if drow:
+                        dispute = dict(drow)
+
+                reviewed = False
+                if uid:
+                    rev = conn.execute(
+                        "SELECT id FROM reviews WHERE request_id = ? AND reviewer_id = ?",
+                        (req_id, uid),
+                    ).fetchone()
+                    reviewed = rev is not None
+
+                return self.send_json(
+                    200,
+                    {
+                        "request": data,
+                        "messages": messages,
+                        "dispute": dispute,
+                        "has_reviewed": reviewed,
+                        "server_time": db.now_ts(),
+                    },
+                )
+
+        if path == "/api/wallet":
+            with db.get_conn() as conn:
+                user = self.get_current_user(conn, required=True)
+                txs = conn.execute(
+                    """
+                    SELECT * FROM wallet_transactions
+                    WHERE user_id = ?
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT 40
+                    """,
+                    (user["id"],),
+                ).fetchall()
+                earned = conn.execute(
+                    """
+                    SELECT COALESCE(SUM(amount_ngn), 0) AS total
+                    FROM wallet_transactions
+                    WHERE user_id = ? AND tx_type = 'payout'
+                    """,
+                    (user["id"],),
+                ).fetchone()["total"]
+                return self.send_json(
+                    200,
+                    {
+                        "wallet_balance_ngn": user["wallet_balance_ngn"],
+                        "held_balance_ngn": user["held_balance_ngn"],
+                        "total_earned_ngn": earned,
+                        "transactions": [dict(t) for t in txs],
+                    },
+                )
+
+        raise APIError(404, "API endpoint not found.")
+
+    def handle_api_post(self, path: str):
+        body = self.read_json_body()
+
+        if path == "/api/waitlist":
+            full_name = str(body.get("full_name", "")).strip()
+            email = str(body.get("email", "")).strip().lower()
+            whatsapp = str(body.get("whatsapp", "")).strip()
+            hall = str(body.get("hall", "Awolowo Hall (Awo)")).strip() or "Awolowo Hall (Awo)"
+            role = str(body.get("role", "both")).strip().lower()
+            referred_by = str(body.get("referred_by", "")).strip().upper()
+
+            if len(full_name) < 2:
+                raise APIError(400, "Enter your name to join the OAU waitlist.")
+            if "@" not in email or "." not in email.split("@", 1)[-1]:
+                raise APIError(400, "Enter a valid email address.")
+            if len(re.sub(r"\D", "", whatsapp)) < 10:
+                raise APIError(400, "Enter a valid Nigerian WhatsApp number (e.g. 08012345678).")
+            if role not in ("buyer", "seller", "both"):
+                role = "both"
+
+            ts = db.now_ts()
+            with db.get_conn() as conn:
+                existing = conn.execute("SELECT * FROM waitlist WHERE email = ?", (email,)).fetchone()
+                if existing:
+                    pos = conn.execute(
+                        "SELECT COUNT(*) AS c FROM waitlist WHERE id <= ?", (existing["id"],)
+                    ).fetchone()["c"]
+                    return self.send_json(
+                        200, {"already_joined": True, "entry": dict(existing), "position": pos}
+                    )
+
+                ref_code = db.make_referral_code(full_name)
+                while conn.execute("SELECT id FROM waitlist WHERE referral_code = ?", (ref_code,)).fetchone():
+                    ref_code = db.make_referral_code(full_name)
+
+                valid_ref = ""
+                if referred_by:
+                    ref_owner = conn.execute(
+                        "SELECT id FROM waitlist WHERE referral_code = ?", (referred_by,)
+                    ).fetchone()
+                    if ref_owner:
+                        valid_ref = referred_by
+                        conn.execute(
+                            "UPDATE waitlist SET referral_count = referral_count + 1 WHERE id = ?",
+                            (ref_owner["id"],),
+                        )
+
+                cur = conn.execute(
+                    """
+                    INSERT INTO waitlist (
+                        full_name, email, whatsapp, hall, role,
+                        referral_code, referred_by, referral_count, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+                    """,
+                    (full_name, email, whatsapp, hall, role, ref_code, valid_ref, ts),
+                )
+                entry = conn.execute("SELECT * FROM waitlist WHERE id = ?", (cur.lastrowid,)).fetchone()
+                pos = conn.execute("SELECT COUNT(*) AS c FROM waitlist").fetchone()["c"]
+            return self.send_json(201, {"already_joined": False, "entry": dict(entry), "position": pos})
+
+        if path == "/api/auth/signup":
+            full_name = str(body.get("full_name", "")).strip()
+            email = str(body.get("email", "")).strip().lower()
+            password = str(body.get("password", ""))
+            university = str(body.get("university", db.NIGERIAN_UNIVERSITIES[0])).strip()
+            department = str(body.get("department", "")).strip()
+            matric_no = str(body.get("matric_no", "")).strip()
+            hostel_zone = str(body.get("hostel_zone", "Awolowo Hall (Awo)")).strip() or "Awolowo Hall (Awo)"
+
+            if len(full_name) < 2:
+                raise APIError(400, "Enter your full name.")
+            if not db.is_valid_campus_email(email):
+                raise APIError(400, "Use your OAU student email ending in .edu.ng or .edu.")
+            if len(password) < 6:
+                raise APIError(400, "Password must be at least 6 characters.")
+            if len(department) < 2:
+                raise APIError(400, "Enter your level & department (e.g. 300L Computer Science).")
+            if len(matric_no) < 4:
+                raise APIError(400, "Enter your Matric Number.")
+
+            palette = ["#1d4ed8", "#0f2152", "#d97706", "#153e90", "#0284c7"]
+            color = secrets.choice(palette)
+            pw_hash, salt = db.hash_password(password)
+            ts = db.now_ts()
+            starter_bal = 0 if db.PRODUCTION_MODE else 25000
+
+            with db.get_conn() as conn:
+                exists = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+                if exists:
+                    raise APIError(409, "An account with this campus email already exists.")
+                cur = conn.execute(
+                    """
+                    INSERT INTO users (
+                        full_name, email, password_hash, salt, university, department,
+                        matric_no, hostel_zone, avatar_initials, avatar_color,
+                        wallet_balance_ngn, held_balance_ngn, seller_pass_until, is_admin,
+                        rating_sum, rating_count, completed_sales, completed_favors,
+                        completed_rentals, verified_edu, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 5.0, 1, 0, 0, 0, 1, ?)
+                    """,
+                    (
+                        full_name,
+                        email,
+                        pw_hash,
+                        salt,
+                        university,
+                        department,
+                        matric_no,
+                        hostel_zone,
+                        db.make_initials(full_name),
+                        color,
+                        starter_bal,
+                        ts,
+                    ),
+                )
+                uid = cur.lastrowid
+                if starter_bal > 0:
+                    conn.execute(
+                        """
+                        INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+                        VALUES (?, NULL, 'topup', ?, 'Welcome OAU Demo Wallet Balance', 'QuadDrop Demo', ?)
+                        """,
+                        (uid, starter_bal, ts),
+                    )
+                token = create_session(conn, uid)
+                user = conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+            return self.send_json(
+                201, {"user": db.serialize_user(user)}, self.cookie_header(token)
+            )
+
+        if path == "/api/auth/login":
+            email = str(body.get("email", "")).strip().lower()
+            password = str(body.get("password", ""))
+            with db.get_conn() as conn:
+                user = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+                if not user or not db.verify_password(password, user["password_hash"], user["salt"]):
+                    raise APIError(401, "Invalid OAU email or password.")
+                token = create_session(conn, user["id"])
+                return self.send_json(
+                    200, {"user": db.serialize_user(user)}, self.cookie_header(token)
+                )
+
+        if path == "/api/auth/demo":
+            if db.PRODUCTION_MODE:
+                raise APIError(403, "Demo login is disabled in Production Mode.")
+            user_id = int(body.get("user_id", 2))
+            with db.get_conn() as conn:
+                user = conn.execute(
+                    "SELECT * FROM users WHERE id = ? AND is_admin = 0", (user_id,)
+                ).fetchone()
+                if not user:
+                    raise APIError(404, "Demo account not found.")
+                token = create_session(conn, user["id"])
+                return self.send_json(
+                    200, {"user": db.serialize_user(user)}, self.cookie_header(token)
+                )
+
+        if path == "/api/auth/logout":
+            token = self.get_session_token()
+            if token:
+                with db.get_conn() as conn:
+                    conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+            return self.send_json(200, {"ok": True}, self.cookie_header(None))
+
+        if path == "/api/seller-pass/subscribe":
+            with db.get_conn() as conn:
+                user = self.get_current_user(conn, required=True)
+                fee = db.SELLER_PASS_PRICE_NGN
+                if user["wallet_balance_ngn"] < fee:
+                    raise APIError(
+                        400,
+                        f"You need ₦{fee:,} in your Naira Wallet to activate the Monthly Seller Pass. Top up in Wallet first!",
+                    )
+                ts = db.now_ts()
+                current_until = int(user["seller_pass_until"] or 0)
+                new_until = max(ts, current_until) + db.SELLER_PASS_DAYS * 86400
+
+                conn.execute(
+                    """
+                    UPDATE users
+                    SET wallet_balance_ngn = wallet_balance_ngn - ?,
+                        seller_pass_until = ?
+                    WHERE id = ?
+                    """,
+                    (fee, new_until, user["id"]),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+                    VALUES (?, NULL, 'seller_pass', ?, 'OAU Monthly Seller Pass (30 Days)', 'QuadDrop Subscription', ?)
+                    """,
+                    (user["id"], -fee, ts),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO platform_revenue (source_type, user_id, request_id, amount_ngn, note, created_at)
+                    VALUES ('seller_pass', ?, NULL, ?, ?, ?)
+                    """,
+                    (user["id"], fee, f"Monthly Seller Pass — {user['full_name']}", ts),
+                )
+                fresh = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+                return self.send_json(200, {"user": db.serialize_user(fresh)})
+
+        if path == "/api/requests":
+            with db.get_conn() as conn:
+                user = self.get_current_user(conn, required=True)
+                req_type = str(body.get("type", "market")).strip()
+                if req_type not in ("market", "favor", "rental"):
+                    raise APIError(400, "Type must be 'market', 'favor', or 'rental'.")
+
+                ts = db.now_ts()
+                if req_type == "market" and int(user["seller_pass_until"] or 0) <= ts:
+                    raise APIError(
+                        402,
+                        "Activate your ₦1,000/month OAU Seller Pass to sell on the marketplace.",
+                    )
+
+                title = str(body.get("title", "")).strip()
+                description = str(body.get("description", "")).strip()
+                category = str(body.get("category", "gadgets")).strip()
+                condition = str(body.get("condition", "Neatly Used" if req_type == "market" else "")).strip()
+                image_data = str(body.get("image_data", "")).strip()
+                if image_data and not image_data.startswith("data:image/"):
+                    image_data = ""
+                if len(image_data) > 1_200_000:
+                    raise APIError(400, "Photo is too large. Please pick a smaller image.")
+
+                building = str(body.get("building", db.CAMPUS_BUILDINGS[0])).strip()
+                exact_spot = str(body.get("exact_spot", "")).strip()
+
+                try:
+                    price_ngn = int(body.get("price_ngn", 0))
+                    deposit_ngn = int(body.get("deposit_ngn", 0)) if req_type == "rental" else 0
+                    duration_mins = int(body.get("duration_mins", 120)) if req_type != "market" else 0
+                    expires_in_mins = int(body.get("expires_in_mins", 45))
+                except (TypeError, ValueError):
+                    raise APIError(400, "Prices must be valid whole Naira numbers.")
+
+                if len(title) < 3:
+                    raise APIError(400, "Add a clear title (at least 3 characters).")
+                if len(exact_spot) < 3:
+                    raise APIError(400, "Specify pickup spot (e.g. Awo Gate, Moremi Car Park).")
+                if price_ngn < 200 or price_ngn > 500000:
+                    raise APIError(400, "Price must be between ₦200 and ₦500,000.")
+                if deposit_ngn < 0 or deposit_ngn > 100000:
+                    raise APIError(400, "Safety hold must be between ₦0 and ₦100,000.")
+
+                buyer_fee = db.BUYER_FEE_NGN
+
+                if req_type == "market":
+                    expires_at = ts + 86400 * 14
+                    pickup_code = db.make_code("M")
+                    return_code = db.make_code("D")
+                else:
+                    total_lock = price_ngn + deposit_ngn + buyer_fee
+                    if user["wallet_balance_ngn"] < total_lock:
+                        raise APIError(
+                            400,
+                            f"Insufficient wallet balance. You need ₦{total_lock:,} (includes ₦{buyer_fee} protection fee).",
+                        )
+                    expires_at = ts + max(10, min(expires_in_mins, 180)) * 60
+                    pickup_code = db.make_code("P")
+                    return_code = db.make_code("R")
+
+                cur = conn.execute(
+                    """
+                    INSERT INTO requests (
+                        type, title, description, category, condition, image_data,
+                        building, exact_spot, price_ngn, buyer_fee_ngn, deposit_ngn,
+                        duration_mins, status, requester_id, helper_id, pickup_code,
+                        return_code, expires_at, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, NULL, ?, ?, ?, ?)
+                    """,
+                    (
+                        req_type,
+                        title,
+                        description or f"Pickup at {exact_spot}, {building}.",
+                        category,
+                        condition,
+                        image_data,
+                        building,
+                        exact_spot,
+                        price_ngn,
+                        buyer_fee,
+                        deposit_ngn,
+                        max(0, min(duration_mins, 480)),
+                        user["id"],
+                        pickup_code,
+                        return_code,
+                        expires_at,
+                        ts,
+                    ),
+                )
+                req_id = cur.lastrowid
+
+                if req_type != "market":
+                    total_lock = price_ngn + deposit_ngn + buyer_fee
+                    conn.execute(
+                        """
+                        UPDATE users
+                        SET wallet_balance_ngn = wallet_balance_ngn - ?,
+                            held_balance_ngn = held_balance_ngn + ?
+                        WHERE id = ?
+                        """,
+                        (total_lock, total_lock, user["id"]),
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+                        VALUES (?, ?, 'escrow_lock', ?, ?, 'Safe Payment Hold', ?)
+                        """,
+                        (user["id"], req_id, -total_lock, f"Held safely (+₦{buyer_fee} fee): {title}", ts),
+                    )
+
+                _, req_data = get_request_by_id(conn, req_id, user["id"])
+                fresh_user = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+                return self.send_json(
+                    201, {"request": req_data, "user": db.serialize_user(fresh_user)}
+                )
+
+        m = re.fullmatch(r"/api/requests/(\d+)/accept", path)
+        if m:
+            req_id = int(m.group(1))
+            with db.get_conn() as conn:
+                user = self.get_current_user(conn, required=True)
+                row, _ = get_request_by_id(conn, req_id, user["id"])
+                if row["status"] != "open":
+                    raise APIError(400, "This listing has already been claimed or sold.")
+                if row["requester_id"] == user["id"]:
+                    raise APIError(400, "You posted this listing.")
+
+                ts = db.now_ts()
+                if row["type"] == "market":
+                    price = row["price_ngn"]
+                    fee = row["buyer_fee_ngn"]
+                    total_buyer_pay = price + fee
+                    if user["wallet_balance_ngn"] < total_buyer_pay:
+                        raise APIError(
+                            400,
+                            f"Insufficient balance (need ₦{total_buyer_pay:,} = ₦{price:,} + ₦{fee} Safe Buy fee). Add money in Wallet first!",
+                        )
+                    conn.execute(
+                        """
+                        UPDATE users
+                        SET wallet_balance_ngn = wallet_balance_ngn - ?,
+                            held_balance_ngn = held_balance_ngn + ?
+                        WHERE id = ?
+                        """,
+                        (total_buyer_pay, total_buyer_pay, user["id"]),
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+                        VALUES (?, ?, 'escrow_lock', ?, ?, 'Safe Buy Protection', ?)
+                        """,
+                        (user["id"], req_id, -total_buyer_pay, f"Safe buy (₦{price:,} + ₦{fee} fee): {row['title']}", ts),
+                    )
+                    conn.execute(
+                        "UPDATE requests SET status = 'in_progress', helper_id = ?, accepted_at = ?, picked_up_at = ? WHERE id = ?",
+                        (user["id"], ts, ts, req_id),
+                    )
+                    conn.execute(
+                        "INSERT INTO messages (request_id, sender_id, body, is_system, created_at) VALUES (?, ?, ?, 1, ?)",
+                        (
+                            req_id,
+                            user["id"],
+                            f"{user['full_name']} paid ₦{total_buyer_pay:,} into Safe Buy Protection! Meet at {row['building']} to inspect & confirm code.",
+                            ts,
+                        ),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE requests SET status = 'accepted', helper_id = ?, accepted_at = ? WHERE id = ?",
+                        (user["id"], ts, req_id),
+                    )
+                    conn.execute(
+                        "INSERT INTO messages (request_id, sender_id, body, is_system, created_at) VALUES (?, ?, ?, 1, ?)",
+                        (
+                            req_id,
+                            user["id"],
+                            f"{user['full_name']} accepted and is heading to {row['building']}!",
+                            ts,
+                        ),
+                    )
+
+                _, updated = get_request_by_id(conn, req_id, user["id"])
+                fresh_user = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+                return self.send_json(200, {"request": updated, "user": db.serialize_user(fresh_user)})
+
+        m = re.fullmatch(r"/api/requests/(\d+)/cancel", path)
+        if m:
+            req_id = int(m.group(1))
+            with db.get_conn() as conn:
+                user = self.get_current_user(conn, required=True)
+                row, _ = get_request_by_id(conn, req_id, user["id"])
+                ts = db.now_ts()
+
+                if row["status"] == "disputed":
+                    raise APIError(400, "Funds are frozen under dispute review. Wait for Founder Admin resolution.")
+
+                if row["type"] == "market" and row["status"] == "open":
+                    if row["requester_id"] != user["id"]:
+                        raise APIError(403, "Only the seller can remove this listing.")
+                    conn.execute("UPDATE requests SET status = 'cancelled' WHERE id = ?", (req_id,))
+                elif row["type"] == "market" and row["status"] == "in_progress":
+                    if user["id"] not in (row["requester_id"], row["helper_id"]):
+                        raise APIError(403, "Not allowed.")
+                    total_refund = row["price_ngn"] + row["buyer_fee_ngn"]
+                    conn.execute(
+                        "UPDATE requests SET status = 'open', helper_id = NULL, accepted_at = NULL, picked_up_at = NULL WHERE id = ?",
+                        (req_id,),
+                    )
+                    conn.execute(
+                        """
+                        UPDATE users
+                        SET wallet_balance_ngn = wallet_balance_ngn + ?,
+                            held_balance_ngn = MAX(0, held_balance_ngn - ?)
+                        WHERE id = ?
+                        """,
+                        (total_refund, total_refund, row["helper_id"]),
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+                        VALUES (?, ?, 'refund', ?, ?, 'Safe Buy Refund', ?)
+                        """,
+                        (row["helper_id"], req_id, total_refund, f"Order cancelled & refunded: {row['title']}", ts),
+                    )
+                else:
+                    if row["requester_id"] != user["id"]:
+                        raise APIError(403, "Only the requester can cancel this post.")
+                    if row["status"] != "open":
+                        raise APIError(400, "Only open requests can be cancelled.")
+                    total_refund = row["price_ngn"] + row["deposit_ngn"] + row["buyer_fee_ngn"]
+                    conn.execute("UPDATE requests SET status = 'cancelled' WHERE id = ?", (req_id,))
+                    conn.execute(
+                        """
+                        UPDATE users
+                        SET wallet_balance_ngn = wallet_balance_ngn + ?,
+                            held_balance_ngn = MAX(0, held_balance_ngn - ?)
+                        WHERE id = ?
+                        """,
+                        (total_refund, total_refund, user["id"]),
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+                        VALUES (?, ?, 'refund', ?, ?, 'Safe Payment Refund', ?)
+                        """,
+                        (user["id"], req_id, total_refund, f"Cancelled refund: {row['title']}", ts),
+                    )
+
+                _, updated = get_request_by_id(conn, req_id, user["id"])
+                fresh_user = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+                return self.send_json(200, {"request": updated, "user": db.serialize_user(fresh_user)})
+
+        # Open a Dispute & Freeze Held Funds
+        m = re.fullmatch(r"/api/requests/(\d+)/dispute", path)
+        if m:
+            req_id = int(m.group(1))
+            reason = str(body.get("reason", "other")).strip()
+            details = str(body.get("details", "")).strip()
+            if len(details) < 6:
+                raise APIError(400, "Briefly describe what happened (at least 6 characters).")
+
+            with db.get_conn() as conn:
+                user = self.get_current_user(conn, required=True)
+                row, _ = get_request_by_id(conn, req_id, user["id"])
+                if user["id"] not in (row["requester_id"], row["helper_id"]):
+                    raise APIError(403, "Only order participants can open a dispute.")
+                if row["status"] not in ("accepted", "in_progress"):
+                    raise APIError(400, "You can only freeze funds on an active order or borrow.")
+
+                existing = conn.execute("SELECT id FROM disputes WHERE request_id = ?", (req_id,)).fetchone()
+                if existing:
+                    raise APIError(409, "A dispute is already open for this order.")
+
+                ts = db.now_ts()
+                conn.execute("UPDATE requests SET status = 'disputed' WHERE id = ?", (req_id,))
+                cur = conn.execute(
+                    """
+                    INSERT INTO disputes (request_id, opened_by, reason, details, status, created_at)
+                    VALUES (?, ?, ?, ?, 'open', ?)
+                    """,
+                    (req_id, user["id"], reason, details[:600], ts),
+                )
+                conn.execute(
+                    "INSERT INTO messages (request_id, sender_id, body, is_system, created_at) VALUES (?, ?, ?, 1, ?)",
+                    (
+                        req_id,
+                        user["id"],
+                        f"DISPUTE OPENED by {user['full_name']} ({reason}). Held Naira is now FROZEN pending Founder Admin review.",
+                        ts,
+                    ),
+                )
+                dispute = conn.execute("SELECT * FROM disputes WHERE id = ?", (cur.lastrowid,)).fetchone()
+                _, updated = get_request_by_id(conn, req_id, user["id"])
+                return self.send_json(201, {"request": updated, "dispute": dict(dispute)})
+
+        # Admin Dispute Resolution (Refund Payer OR Release to Seller/Helper)
+        m = re.fullmatch(r"/api/admin/disputes/(\d+)/resolve", path)
+        if m:
+            dispute_id = int(m.group(1))
+            action = str(body.get("action", "")).strip()  # 'refund' | 'release' | 'forfeit_deposit'
+            note = str(body.get("resolution_note", "")).strip()[:300]
+            if action not in ("refund", "release", "forfeit_deposit"):
+                raise APIError(400, "Action must be 'refund', 'release', or 'forfeit_deposit'.")
+
+            with db.get_conn() as conn:
+                admin = self.require_admin(conn)
+                drow = conn.execute("SELECT * FROM disputes WHERE id = ?", (dispute_id,)).fetchone()
+                if not drow:
+                    raise APIError(404, "Dispute not found.")
+                if drow["status"] != "open":
+                    raise APIError(400, "Dispute is already resolved.")
+
+                row, _ = get_request_by_id(conn, drow["request_id"], admin["id"])
+                ts = db.now_ts()
+                price = row["price_ngn"]
+                fee = row["buyer_fee_ngn"]
+                deposit = row["deposit_ngn"]
+
+                if action == "refund":
+                    if row["type"] == "market":
+                        payer_id = row["helper_id"]
+                        refund_amt = price + fee
+                    else:
+                        payer_id = row["requester_id"]
+                        refund_amt = price + deposit + fee
+                    conn.execute(
+                        """
+                        UPDATE users
+                        SET wallet_balance_ngn = wallet_balance_ngn + ?,
+                            held_balance_ngn = MAX(0, held_balance_ngn - ?)
+                        WHERE id = ?
+                        """,
+                        (refund_amt, refund_amt, payer_id),
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+                        VALUES (?, ?, 'refund', ?, ?, 'Admin Dispute Refund', ?)
+                        """,
+                        (payer_id, row["id"], refund_amt, f"Dispute resolved — full refund: {row['title']}", ts),
+                    )
+                    conn.execute("UPDATE requests SET status = 'cancelled' WHERE id = ?", (row["id"],))
+                    d_status = "resolved_refund"
+                    sys_msg = f"ADMIN RESOLVED: Full ₦{refund_amt:,} refunded to payer. {note}"
+                else:
+                    if row["type"] == "market":
+                        conn.execute(
+                            "UPDATE users SET held_balance_ngn = MAX(0, held_balance_ngn - ?) WHERE id = ?",
+                            (price + fee, row["helper_id"]),
+                        )
+                        conn.execute(
+                            "UPDATE users SET wallet_balance_ngn = wallet_balance_ngn + ?, completed_sales = completed_sales + 1 WHERE id = ?",
+                            (price, row["requester_id"]),
+                        )
+                        conn.execute(
+                            """
+                            INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+                            VALUES (?, ?, 'payout', ?, ?, 'Admin Dispute Release', ?)
+                            """,
+                            (row["requester_id"], row["id"], price, f"Dispute resolved — payout: {row['title']}", ts),
+                        )
+                        if fee > 0:
+                            conn.execute(
+                                "INSERT INTO platform_revenue (source_type, user_id, request_id, amount_ngn, note, created_at) VALUES ('buyer_fee', ?, ?, ?, ?, ?)",
+                                (row["helper_id"], row["id"], fee, f"₦{fee} Safe Buy fee: {row['title']}", ts),
+                            )
+                        d_status = "resolved_release"
+                        sys_msg = f"ADMIN RESOLVED: ₦{price:,} released to seller. {note}"
+                    else:
+                        total_held = price + deposit + fee
+                        forfeit = action == "forfeit_deposit" and deposit > 0
+                        lender_payout = price + (deposit if forfeit else 0)
+                        borrower_refund = 0 if forfeit else deposit
+                        conn.execute(
+                            """
+                            UPDATE users
+                            SET held_balance_ngn = MAX(0, held_balance_ngn - ?),
+                                wallet_balance_ngn = wallet_balance_ngn + ?
+                            WHERE id = ?
+                            """,
+                            (total_held, borrower_refund, row["requester_id"]),
+                        )
+                        conn.execute(
+                            "UPDATE users SET wallet_balance_ngn = wallet_balance_ngn + ? WHERE id = ?",
+                            (lender_payout, row["helper_id"]),
+                        )
+                        conn.execute(
+                            """
+                            INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+                            VALUES (?, ?, 'payout', ?, ?, 'Admin Dispute Release', ?)
+                            """,
+                            (row["helper_id"], row["id"], lender_payout, f"Dispute payout: {row['title']}", ts),
+                        )
+                        if fee > 0:
+                            conn.execute(
+                                "INSERT INTO platform_revenue (source_type, user_id, request_id, amount_ngn, note, created_at) VALUES ('buyer_fee', ?, ?, ?, ?, ?)",
+                                (row["requester_id"], row["id"], fee, f"₦{fee} protection fee: {row['title']}", ts),
+                            )
+                        d_status = "resolved_forfeit_deposit" if forfeit else "resolved_release"
+                        sys_msg = f"ADMIN RESOLVED: ₦{lender_payout:,} released to lender/helper. {note}"
+                    conn.execute(
+                        "UPDATE requests SET status = 'completed', completed_at = ? WHERE id = ?",
+                        (ts, row["id"]),
+                    )
+
+                conn.execute(
+                    """
+                    UPDATE disputes
+                    SET status = ?, resolution_note = ?, resolved_by = ?, resolved_at = ?
+                    WHERE id = ?
+                    """,
+                    (d_status, note or sys_msg, admin["id"], ts, dispute_id),
+                )
+                conn.execute(
+                    "INSERT INTO messages (request_id, sender_id, body, is_system, created_at) VALUES (?, ?, ?, 1, ?)",
+                    (row["id"], admin["id"], sys_msg, ts),
+                )
+                return self.send_json(200, {"ok": True, "status": d_status})
+
+        m = re.fullmatch(r"/api/requests/(\d+)/verify-pickup", path)
+        if m:
+            req_id = int(m.group(1))
+            code = str(body.get("code", "")).strip().upper()
+            with db.get_conn() as conn:
+                user = self.get_current_user(conn, required=True)
+                row, _ = get_request_by_id(conn, req_id, user["id"])
+                if user["id"] not in (row["requester_id"], row["helper_id"]):
+                    raise APIError(403, "Only participants can verify the meetup code.")
+                if row["status"] != "accepted":
+                    raise APIError(400, "Meetup verification is only available when on the way.")
+                if code != row["pickup_code"]:
+                    raise APIError(400, "Wrong code. Check the 6-character code and try again.")
+
+                ts = db.now_ts()
+                conn.execute(
+                    "UPDATE requests SET status = 'in_progress', picked_up_at = ? WHERE id = ?",
+                    (ts, req_id),
+                )
+                msg = (
+                    f"Meetup confirmed! {row['duration_mins']}-minute borrow is now active."
+                    if row["type"] == "rental"
+                    else "Meetup confirmed! Favor is now in progress."
+                )
+                conn.execute(
+                    "INSERT INTO messages (request_id, sender_id, body, is_system, created_at) VALUES (?, ?, ?, 1, ?)",
+                    (req_id, user["id"], msg, ts),
+                )
+                _, updated = get_request_by_id(conn, req_id, user["id"])
+                return self.send_json(200, {"request": updated})
+
+        m = re.fullmatch(r"/api/requests/(\d+)/verify-complete", path)
+        if m:
+            req_id = int(m.group(1))
+            code = str(body.get("code", "")).strip().upper()
+            with db.get_conn() as conn:
+                user = self.get_current_user(conn, required=True)
+                row, _ = get_request_by_id(conn, req_id, user["id"])
+                if user["id"] not in (row["requester_id"], row["helper_id"]):
+                    raise APIError(403, "Only participants can confirm completion.")
+                if row["status"] == "disputed":
+                    raise APIError(400, "Order is frozen under dispute. Admin must resolve it.")
+                if row["status"] != "in_progress":
+                    raise APIError(400, "Confirm meetup first before completing.")
+                if code != row["return_code"]:
+                    raise APIError(400, "Wrong completion code. Check the code and try again.")
+
+                ts = db.now_ts()
+                price = row["price_ngn"]
+                fee = row["buyer_fee_ngn"]
+                deposit = row["deposit_ngn"]
+
+                conn.execute(
+                    "UPDATE requests SET status = 'completed', completed_at = ? WHERE id = ?",
+                    (ts, req_id),
+                )
+
+                if row["type"] == "market":
+                    conn.execute(
+                        "UPDATE users SET held_balance_ngn = MAX(0, held_balance_ngn - ?) WHERE id = ?",
+                        (price + fee, row["helper_id"]),
+                    )
+                    conn.execute(
+                        "UPDATE users SET wallet_balance_ngn = wallet_balance_ngn + ?, completed_sales = completed_sales + 1 WHERE id = ?",
+                        (price, row["requester_id"]),
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+                        VALUES (?, ?, 'payout', ?, ?, 'QuadDrop Marketplace', ?)
+                        """,
+                        (row["requester_id"], req_id, price, f"Sold on OAU Market: {row['title']}", ts),
+                    )
+                    if fee > 0:
+                        conn.execute(
+                            """
+                            INSERT INTO platform_revenue (source_type, user_id, request_id, amount_ngn, note, created_at)
+                            VALUES ('buyer_fee', ?, ?, ?, ?, ?)
+                            """,
+                            (row["helper_id"], req_id, fee, f"₦{fee} Safe Buy fee: {row['title']}", ts),
+                        )
+                    done_msg = f"Item inspected & confirmed! ₦{price:,} paid to seller (₦{fee} Safe Buy fee settled)."
+                else:
+                    total_held = price + deposit + fee
+                    conn.execute(
+                        """
+                        UPDATE users
+                        SET held_balance_ngn = MAX(0, held_balance_ngn - ?),
+                            wallet_balance_ngn = wallet_balance_ngn + ?
+                        WHERE id = ?
+                        """,
+                        (total_held, deposit, row["requester_id"]),
+                    )
+                    stat_col = "completed_rentals" if row["type"] == "rental" else "completed_favors"
+                    conn.execute(
+                        f"UPDATE users SET wallet_balance_ngn = wallet_balance_ngn + ?, {stat_col} = {stat_col} + 1 WHERE id = ?",
+                        (price, row["helper_id"]),
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+                        VALUES (?, ?, 'payout', ?, ?, 'QuadDrop Instant Payout', ?)
+                        """,
+                        (row["helper_id"], req_id, price, f"Earned from: {row['title']}", ts),
+                    )
+                    if deposit > 0:
+                        conn.execute(
+                            """
+                            INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+                            VALUES (?, ?, 'deposit_refund', ?, ?, 'Safe Hold Refund', ?)
+                            """,
+                            (row["requester_id"], req_id, deposit, f"Safety hold returned: {row['title']}", ts),
+                        )
+                    if fee > 0:
+                        conn.execute(
+                            """
+                            INSERT INTO platform_revenue (source_type, user_id, request_id, amount_ngn, note, created_at)
+                            VALUES ('buyer_fee', ?, ?, ?, ?, ?)
+                            """,
+                            (row["requester_id"], req_id, fee, f"₦{fee} protection fee: {row['title']}", ts),
+                        )
+                    done_msg = (
+                        f"Return confirmed! ₦{price:,} paid to lender and ₦{deposit:,} safety hold returned."
+                        if deposit > 0
+                        else f"Delivery confirmed! ₦{price:,} instantly paid to helper."
+                    )
+
+                conn.execute(
+                    "INSERT INTO messages (request_id, sender_id, body, is_system, created_at) VALUES (?, ?, ?, 1, ?)",
+                    (req_id, user["id"], done_msg, ts),
+                )
+                _, updated = get_request_by_id(conn, req_id, user["id"])
+                fresh_user = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+                return self.send_json(200, {"request": updated, "user": db.serialize_user(fresh_user)})
+
+        m = re.fullmatch(r"/api/requests/(\d+)/messages", path)
+        if m:
+            req_id = int(m.group(1))
+            text = str(body.get("body", "")).strip()
+            if not text or len(text) > 500:
+                raise APIError(400, "Message must be between 1 and 500 characters.")
+            with db.get_conn() as conn:
+                user = self.get_current_user(conn, required=True)
+                row, _ = get_request_by_id(conn, req_id, user["id"])
+                if not user["is_admin"] and user["id"] not in (row["requester_id"], row["helper_id"]):
+                    raise APIError(403, "Reserve or accept first to chat directly.")
+                ts = db.now_ts()
+                cur = conn.execute(
+                    "INSERT INTO messages (request_id, sender_id, body, is_system, created_at) VALUES (?, ?, ?, 0, ?)",
+                    (req_id, user["id"], text, ts),
+                )
+                msg = conn.execute(
+                    """
+                    SELECT m.*, u.full_name AS sender_name, u.avatar_initials AS sender_initials,
+                           u.avatar_color AS sender_color
+                    FROM messages m JOIN users u ON u.id = m.sender_id
+                    WHERE m.id = ?
+                    """,
+                    (cur.lastrowid,),
+                ).fetchone()
+                return self.send_json(201, {"message": dict(msg)})
+
+        m = re.fullmatch(r"/api/requests/(\d+)/review", path)
+        if m:
+            req_id = int(m.group(1))
+            try:
+                stars = int(body.get("stars", 5))
+            except (TypeError, ValueError):
+                raise APIError(400, "Stars must be 1 to 5.")
+            comment = str(body.get("comment", "")).strip()[:240]
+            if stars < 1 or stars > 5:
+                raise APIError(400, "Rating must be between 1 and 5 stars.")
+
+            with db.get_conn() as conn:
+                user = self.get_current_user(conn, required=True)
+                row, _ = get_request_by_id(conn, req_id, user["id"])
+                if row["status"] != "completed":
+                    raise APIError(400, "Complete the meetup before rating.")
+                if user["id"] == row["requester_id"]:
+                    reviewee_id = row["helper_id"]
+                elif user["id"] == row["helper_id"]:
+                    reviewee_id = row["requester_id"]
+                else:
+                    raise APIError(403, "Only participants can rate.")
+
+                existing = conn.execute(
+                    "SELECT id FROM reviews WHERE request_id = ? AND reviewer_id = ?",
+                    (req_id, user["id"]),
+                ).fetchone()
+                if existing:
+                    raise APIError(409, "You already rated this transaction.")
+
+                conn.execute(
+                    """
+                    INSERT INTO reviews (request_id, reviewer_id, reviewee_id, stars, comment, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (req_id, user["id"], reviewee_id, stars, comment, db.now_ts()),
+                )
+                conn.execute(
+                    "UPDATE users SET rating_sum = rating_sum + ?, rating_count = rating_count + 1 WHERE id = ?",
+                    (stars, reviewee_id),
+                )
+                return self.send_json(201, {"ok": True})
+
+        if path == "/api/wallet/topup":
+            try:
+                amount = int(body.get("amount_ngn", 0))
+            except (TypeError, ValueError):
+                raise APIError(400, "Enter a valid Naira amount.")
+            provider = str(body.get("provider", "OPay")).strip() or "OPay"
+            if amount < 500 or amount > 500000:
+                raise APIError(400, "Top-up must be between ₦500 and ₦500,000.")
+            with db.get_conn() as conn:
+                user = self.get_current_user(conn, required=True)
+                ts = db.now_ts()
+                conn.execute(
+                    "UPDATE users SET wallet_balance_ngn = wallet_balance_ngn + ? WHERE id = ?",
+                    (amount, user["id"]),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+                    VALUES (?, NULL, 'topup', ?, ?, ?, ?)
+                    """,
+                    (user["id"], amount, f"Added money via {provider}", provider, ts),
+                )
+                fresh = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+                return self.send_json(200, {"user": db.serialize_user(fresh)})
+
+        if path == "/api/wallet/withdraw":
+            try:
+                amount = int(body.get("amount_ngn", 0))
+            except (TypeError, ValueError):
+                raise APIError(400, "Enter a valid Naira amount.")
+            bank_label = str(body.get("bank_label", "OPay / Bank Transfer")).strip() or "OPay / Bank Transfer"
+            if amount < 500:
+                raise APIError(400, "Minimum withdrawal is ₦500.")
+            with db.get_conn() as conn:
+                user = self.get_current_user(conn, required=True)
+                if user["wallet_balance_ngn"] < amount:
+                    raise APIError(400, "Insufficient available Naira balance.")
+                ts = db.now_ts()
+                conn.execute(
+                    "UPDATE users SET wallet_balance_ngn = wallet_balance_ngn - ? WHERE id = ?",
+                    (amount, user["id"]),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+                    VALUES (?, NULL, 'withdraw', ?, ?, ?, ?)
+                    """,
+                    (user["id"], -amount, f"Withdrawn to {bank_label}", bank_label, ts),
+                )
+                fresh = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+                return self.send_json(200, {"user": db.serialize_user(fresh)})
+
+        raise APIError(404, "API endpoint not found.")
+
+
+def run():
+    db.init_db()
+    port = int(os.environ.get("PORT", "3000"))
+    host = os.environ.get("HOST", "0.0.0.0")
+    mode = "PRODUCTION" if db.PRODUCTION_MODE else "DEMO/DEV"
+    server = ThreadingHTTPServer((host, port), QuadDropHandler)
+    print(f"QuadDrop OAU ({mode}) running at http://localhost:{port}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down QuadDrop OAU server...")
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    run()

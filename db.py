@@ -1,0 +1,872 @@
+import hashlib
+import os
+import secrets
+import sqlite3
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+if os.environ.get("DB_PATH"):
+    DB_PATH = Path(os.environ["DB_PATH"])
+elif os.environ.get("VERCEL"):
+    DB_PATH = Path("/tmp/quaddrop.db")
+else:
+    DB_PATH = Path(__file__).parent / "quaddrop.db"
+
+SELLER_PASS_PRICE_NGN = 1000
+SELLER_PASS_DAYS = 30
+BUYER_FEE_NGN = 50
+
+PRODUCTION_MODE = os.environ.get("PRODUCTION_MODE", "false").strip().lower() in ("1", "true", "yes")
+ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "founder@student.oauife.edu.ng").strip().lower()
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "QuadDropFounder2026!")
+
+NIGERIAN_UNIVERSITIES = [
+    "Obafemi Awolowo University (OAU)",
+]
+
+CAMPUS_BUILDINGS = [
+    "Awolowo Hall (Awo)",
+    "Moremi Hall",
+    "H.O.L (Main Library)",
+    "SUB (Students' Union)",
+    "Angola Hall",
+    "Mozambique Hall (Moz)",
+    "Fajuyi Hall (Faj)",
+    "ETF Hall",
+    "New Buka",
+    "BOOC / Science",
+    "White House / Tech",
+    "Spider / Humanities",
+    "Oduduwa Hall / Law",
+    "Campus Gate",
+]
+
+MARKET_CATEGORIES = [
+    {"id": "gadgets", "label": "Gadgets & Power", "icon": "🔋"},
+    {"id": "books", "label": "Books & Past Qs", "icon": "📚"},
+    {"id": "hostel", "label": "Hostel Essentials", "icon": "🏠"},
+    {"id": "snacks", "label": "Food & Treats", "icon": "🍨"},
+    {"id": "fashion", "label": "Fashion & Thrift", "icon": "👟"},
+]
+
+SIDE_CATEGORIES = [
+    {"id": "power", "label": "Power & Chargers", "icon": "⚡"},
+    {"id": "food", "label": "New Buka Food Run", "icon": "🍛"},
+    {"id": "academics", "label": "Calculators & Lab Coats", "icon": "🧮"},
+    {"id": "queue", "label": "Queue Holding", "icon": "⏳"},
+    {"id": "printing", "label": "SUB Print & Bind", "icon": "🖨️"},
+    {"id": "wardrobe", "label": "Defense Formalwear", "icon": "🧥"},
+]
+
+CATEGORIES = MARKET_CATEGORIES + SIDE_CATEGORIES
+
+DISPUTE_REASONS = [
+    {"id": "item_not_as_described", "label": "Item not as described / faulty"},
+    {"id": "no_show", "label": "Classmate didn't show up at meetup"},
+    {"id": "late_return", "label": "Borrowed item not returned on time"},
+    {"id": "damaged_item", "label": "Borrowed item returned damaged"},
+    {"id": "other", "label": "Other safety or payment issue"},
+]
+
+
+def now_ts() -> int:
+    return int(time.time())
+
+
+def hash_password(password: str, salt: str | None = None) -> tuple[str, str]:
+    if salt is None:
+        salt = secrets.token_hex(16)
+    dk = hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt.encode("utf-8"),
+        n=16384,
+        r=8,
+        p=1,
+        dklen=32,
+    )
+    return dk.hex(), salt
+
+
+def verify_password(password: str, expected_hash: str, salt: str) -> bool:
+    computed, _ = hash_password(password, salt)
+    return secrets.compare_digest(computed, expected_hash)
+
+
+def make_code(prefix: str) -> str:
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    token = "".join(secrets.choice(alphabet) for _ in range(6))
+    return f"OAU-{prefix}-{token}"
+
+
+def make_referral_code(name: str) -> str:
+    first = "".join(ch for ch in name.strip().split()[0].upper() if ch.isalnum())[:6] or "IFE"
+    digits = "".join(secrets.choice("23456789ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(3))
+    return f"OAU-{first}-{digits}"
+
+
+def make_initials(name: str) -> str:
+    parts = [p for p in name.strip().split() if p]
+    if not parts:
+        return "ST"
+    if len(parts) == 1:
+        return parts[0][:2].upper()
+    return (parts[0][0] + parts[-1][0]).upper()
+
+
+def is_valid_campus_email(email: str) -> bool:
+    email = email.strip().lower()
+    if "@" not in email or email.count("@") != 1:
+        return False
+    local, domain = email.split("@", 1)
+    if len(local) < 2 or "." not in domain:
+        return False
+    allowed_suffixes = ("oauife.edu.ng", ".edu.ng", ".edu")
+    return domain.endswith(allowed_suffixes)
+
+
+@contextmanager
+def get_conn():
+    conn = sqlite3.connect(DB_PATH, timeout=15)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON;")
+    conn.execute("PRAGMA journal_mode = WAL;")
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def init_db():
+    with get_conn() as conn:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                full_name TEXT NOT NULL,
+                email TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                salt TEXT NOT NULL,
+                university TEXT NOT NULL,
+                department TEXT NOT NULL,
+                matric_no TEXT NOT NULL,
+                hostel_zone TEXT NOT NULL DEFAULT 'Awolowo Hall (Awo)',
+                avatar_initials TEXT NOT NULL,
+                avatar_color TEXT NOT NULL DEFAULT '#1d4ed8',
+                wallet_balance_ngn INTEGER NOT NULL DEFAULT 0,
+                held_balance_ngn INTEGER NOT NULL DEFAULT 0,
+                seller_pass_until INTEGER NOT NULL DEFAULT 0,
+                is_admin INTEGER NOT NULL DEFAULT 0,
+                rating_sum REAL NOT NULL DEFAULT 5.0,
+                rating_count INTEGER NOT NULL DEFAULT 1,
+                completed_sales INTEGER NOT NULL DEFAULT 0,
+                completed_favors INTEGER NOT NULL DEFAULT 0,
+                completed_rentals INTEGER NOT NULL DEFAULT 0,
+                verified_edu INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS sessions (
+                token TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                type TEXT NOT NULL CHECK(type IN ('market', 'favor', 'rental')),
+                title TEXT NOT NULL,
+                description TEXT NOT NULL,
+                category TEXT NOT NULL,
+                condition TEXT NOT NULL DEFAULT '',
+                image_data TEXT NOT NULL DEFAULT '',
+                building TEXT NOT NULL,
+                exact_spot TEXT NOT NULL,
+                price_ngn INTEGER NOT NULL CHECK(price_ngn > 0),
+                buyer_fee_ngn INTEGER NOT NULL DEFAULT 50 CHECK(buyer_fee_ngn >= 0),
+                deposit_ngn INTEGER NOT NULL DEFAULT 0 CHECK(deposit_ngn >= 0),
+                duration_mins INTEGER NOT NULL DEFAULT 60,
+                status TEXT NOT NULL DEFAULT 'open'
+                    CHECK(status IN ('open', 'accepted', 'in_progress', 'disputed', 'completed', 'cancelled')),
+                requester_id INTEGER NOT NULL,
+                helper_id INTEGER,
+                pickup_code TEXT NOT NULL,
+                return_code TEXT NOT NULL,
+                expires_at INTEGER NOT NULL,
+                accepted_at INTEGER,
+                picked_up_at INTEGER,
+                completed_at INTEGER,
+                created_at INTEGER NOT NULL,
+                FOREIGN KEY (requester_id) REFERENCES users(id),
+                FOREIGN KEY (helper_id) REFERENCES users(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                request_id INTEGER NOT NULL,
+                sender_id INTEGER NOT NULL,
+                body TEXT NOT NULL,
+                is_system INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                FOREIGN KEY (request_id) REFERENCES requests(id) ON DELETE CASCADE,
+                FOREIGN KEY (sender_id) REFERENCES users(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS wallet_transactions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                request_id INTEGER,
+                tx_type TEXT NOT NULL,
+                amount_ngn INTEGER NOT NULL,
+                note TEXT NOT NULL,
+                provider TEXT NOT NULL DEFAULT 'QuadDrop Wallet',
+                created_at INTEGER NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                FOREIGN KEY (request_id) REFERENCES requests(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS platform_revenue (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                source_type TEXT NOT NULL CHECK(source_type IN ('seller_pass', 'buyer_fee')),
+                user_id INTEGER NOT NULL,
+                request_id INTEGER,
+                amount_ngn INTEGER NOT NULL,
+                note TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id),
+                FOREIGN KEY (request_id) REFERENCES requests(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS disputes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                request_id INTEGER NOT NULL UNIQUE,
+                opened_by INTEGER NOT NULL,
+                reason TEXT NOT NULL,
+                details TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'open'
+                    CHECK(status IN ('open', 'resolved_refund', 'resolved_release', 'resolved_forfeit_deposit')),
+                resolution_note TEXT NOT NULL DEFAULT '',
+                resolved_by INTEGER,
+                created_at INTEGER NOT NULL,
+                resolved_at INTEGER,
+                FOREIGN KEY (request_id) REFERENCES requests(id) ON DELETE CASCADE,
+                FOREIGN KEY (opened_by) REFERENCES users(id),
+                FOREIGN KEY (resolved_by) REFERENCES users(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS reviews (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                request_id INTEGER NOT NULL,
+                reviewer_id INTEGER NOT NULL,
+                reviewee_id INTEGER NOT NULL,
+                stars INTEGER NOT NULL CHECK(stars BETWEEN 1 AND 5),
+                comment TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                UNIQUE(request_id, reviewer_id),
+                FOREIGN KEY (request_id) REFERENCES requests(id) ON DELETE CASCADE,
+                FOREIGN KEY (reviewer_id) REFERENCES users(id),
+                FOREIGN KEY (reviewee_id) REFERENCES users(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS waitlist (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                full_name TEXT NOT NULL,
+                email TEXT NOT NULL UNIQUE,
+                whatsapp TEXT NOT NULL,
+                hall TEXT NOT NULL,
+                role TEXT NOT NULL CHECK(role IN ('buyer', 'seller', 'both')),
+                referral_code TEXT NOT NULL UNIQUE,
+                referred_by TEXT NOT NULL DEFAULT '',
+                referral_count INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            );
+            """
+        )
+
+        ensure_founder_admin(conn)
+
+        if not PRODUCTION_MODE:
+            non_admin_count = conn.execute(
+                "SELECT COUNT(*) AS c FROM users WHERE is_admin = 0"
+            ).fetchone()["c"]
+            if non_admin_count == 0:
+                seed_demo_data(conn)
+            wl_existing = conn.execute("SELECT COUNT(*) AS c FROM waitlist").fetchone()["c"]
+            if wl_existing == 0:
+                seed_waitlist_data(conn)
+
+
+def ensure_founder_admin(conn: sqlite3.Connection):
+    existing = conn.execute("SELECT id FROM users WHERE email = ?", (ADMIN_EMAIL,)).fetchone()
+    if existing:
+        conn.execute("UPDATE users SET is_admin = 1 WHERE id = ?", (existing["id"],))
+        return
+    ts = now_ts()
+    pw_hash, salt = hash_password(ADMIN_PASSWORD)
+    conn.execute(
+        """
+        INSERT INTO users (
+            full_name, email, password_hash, salt, university, department,
+            matric_no, hostel_zone, avatar_initials, avatar_color,
+            wallet_balance_ngn, held_balance_ngn, seller_pass_until, is_admin,
+            rating_sum, rating_count, completed_sales, completed_favors,
+            completed_rentals, verified_edu, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'QD', '#09132e', 50000, 0, ?, 1, 5.0, 1, 0, 0, 0, 1, ?)
+        """,
+        (
+            "QuadDrop Founder",
+            ADMIN_EMAIL,
+            pw_hash,
+            salt,
+            "Obafemi Awolowo University (OAU)",
+            "Founder & Admin",
+            "ADMIN/OAU/001",
+            "Main Campus",
+            ts + 365 * 86400,
+            ts,
+        ),
+    )
+
+
+def seed_waitlist_data(conn: sqlite3.Connection):
+    ts = now_ts()
+    entries = [
+        ("Seyi Ogunleye", "seyi.o@student.oauife.edu.ng", "08031124509", "Awolowo Hall (Awo)", "both", 4),
+        ("Temilade Afolabi", "temi.afolabi@student.oauife.edu.ng", "08145520911", "Moremi Hall", "seller", 3),
+        ("Damilola Akintola", "dami.akin@student.oauife.edu.ng", "07062281904", "Awolowo Hall (Awo)", "buyer", 2),
+        ("Favour Eze", "favour.eze@student.oauife.edu.ng", "09038814420", "Moremi Hall", "both", 3),
+        ("Yusuf Abdullahi", "yusuf.a@student.oauife.edu.ng", "08123349012", "Fajuyi Hall (Faj)", "seller", 1),
+        ("Precious Nwachukwu", "precious.n@student.oauife.edu.ng", "08094412388", "Mozambique Hall (Moz)", "both", 2),
+        ("Boluwatife Dada", "bolu.dada@student.oauife.edu.ng", "08167732019", "Awolowo Hall (Awo)", "seller", 1),
+        ("Aisha Lawal", "aisha.l@student.oauife.edu.ng", "09051128834", "Moremi Hall", "buyer", 0),
+        ("Emmanuel Ojo", "emma.ojo@student.oauife.edu.ng", "08029914450", "Angola Hall", "both", 1),
+        ("Kemi Balogun", "kemi.b@student.oauife.edu.ng", "08134459921", "Mozambique Hall (Moz)", "seller", 2),
+        ("Tochukwu Obi", "tochi.obi@student.oauife.edu.ng", "07038821104", "Fajuyi Hall (Faj)", "buyer", 0),
+        ("Olamide Bakare", "ola.bakare@student.oauife.edu.ng", "08106673412", "Off-Campus / Town", "both", 1),
+        ("Chisom Nwosu", "chisom.n@student.oauife.edu.ng", "09072231845", "Awolowo Hall (Awo)", "buyer", 0),
+        ("Farouk Suleiman", "farouk.s@student.oauife.edu.ng", "08053319044", "ETF Hall", "seller", 1),
+    ]
+    for i, (name, email, wa, hall, role, refs) in enumerate(entries):
+        conn.execute(
+            """
+            INSERT INTO waitlist (full_name, email, whatsapp, hall, role, referral_code, referred_by, referral_count, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, '', ?, ?)
+            """,
+            (name, email, wa, hall, role, make_referral_code(name), refs, ts - (len(entries) - i) * 3600),
+        )
+
+
+def seed_demo_data(conn: sqlite3.Connection):
+    ts = now_ts()
+    month_until = ts + SELLER_PASS_DAYS * 86400
+
+    demo_users = [
+        (
+            "Tunde Adeyemi",
+            "tunde.adeyemi@student.oauife.edu.ng",
+            "greatife123",
+            "Obafemi Awolowo University (OAU)",
+            "300L Computer Science",
+            "CSC/2022/048",
+            "Awolowo Hall (Awo)",
+            "#1d4ed8",
+            32500,
+            month_until,
+            24.5,
+            5,
+            12,
+            7,
+            4,
+        ),
+        (
+            "Chidinma Okafor",
+            "chidinma.okafor@student.oauife.edu.ng",
+            "greatife123",
+            "Obafemi Awolowo University (OAU)",
+            "400L Elect/Elect Eng.",
+            "EEE/2021/092",
+            "Moremi Hall",
+            "#0f2152",
+            41200,
+            month_until,
+            30.0,
+            6,
+            18,
+            9,
+            6,
+        ),
+        (
+            "Ibrahim Musa",
+            "ibrahim.musa@student.oauife.edu.ng",
+            "greatife123",
+            "Obafemi Awolowo University (OAU)",
+            "200L Medicine & Surgery",
+            "CLI/2023/115",
+            "Fajuyi Hall (Faj)",
+            "#d97706",
+            28400,
+            0,
+            19.2,
+            4,
+            0,
+            5,
+            3,
+        ),
+        (
+            "Zainab Bello",
+            "zainab.bello@student.oauife.edu.ng",
+            "greatife123",
+            "Obafemi Awolowo University (OAU)",
+            "400L Law",
+            "LAW/2021/034",
+            "Mozambique Hall (Moz)",
+            "#153e90",
+            36800,
+            month_until,
+            24.5,
+            5,
+            15,
+            6,
+            5,
+        ),
+    ]
+
+    user_ids = []
+    for (
+        full_name,
+        email,
+        pw,
+        uni,
+        dept,
+        matric,
+        hostel,
+        color,
+        bal,
+        pass_until,
+        r_sum,
+        r_cnt,
+        c_sales,
+        c_fav,
+        c_ren,
+    ) in demo_users:
+        pw_hash, salt = hash_password(pw)
+        cur = conn.execute(
+            """
+            INSERT INTO users (
+                full_name, email, password_hash, salt, university, department,
+                matric_no, hostel_zone, avatar_initials, avatar_color,
+                wallet_balance_ngn, held_balance_ngn, seller_pass_until, is_admin,
+                rating_sum, rating_count, completed_sales, completed_favors,
+                completed_rentals, verified_edu, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?, ?, ?, ?, 1, ?)
+            """,
+            (
+                full_name,
+                email,
+                pw_hash,
+                salt,
+                uni,
+                dept,
+                matric,
+                hostel,
+                make_initials(full_name),
+                color,
+                bal,
+                pass_until,
+                r_sum,
+                r_cnt,
+                c_sales,
+                c_fav,
+                c_ren,
+                ts - 86400 * 7,
+            ),
+        )
+        uid = cur.lastrowid
+        user_ids.append(uid)
+        conn.execute(
+            """
+            INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+            VALUES (?, NULL, 'topup', ?, 'Added money via OPay', 'OPay', ?)
+            """,
+            (uid, bal + (SELLER_PASS_PRICE_NGN if pass_until > 0 else 0), ts - 86400 * 3),
+        )
+        if pass_until > 0:
+            conn.execute(
+                """
+                INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+                VALUES (?, NULL, 'seller_pass', ?, 'OAU Monthly Seller Pass (30 Days)', 'QuadDrop Subscription', ?)
+                """,
+                (uid, -SELLER_PASS_PRICE_NGN, ts - 86400 * 2),
+            )
+            conn.execute(
+                """
+                INSERT INTO platform_revenue (source_type, user_id, request_id, amount_ngn, note, created_at)
+                VALUES ('seller_pass', ?, NULL, ?, ?, ?)
+                """,
+                (uid, SELLER_PASS_PRICE_NGN, f"Monthly Seller Pass — {full_name}", ts - 86400 * 2),
+            )
+
+    tunde, chidinma, ibrahim, zainab = user_ids
+
+    market_listings = [
+        (
+            "Oraimo 20,000mAh Traveller 4 Power Bank",
+            "Brand new sealed box with fast Type-C & dual USB output. Built for OAU light-out nights! Inspect before paying.",
+            "gadgets",
+            "Brand New",
+            "Awolowo Hall (Awo)",
+            "Awo Hall Main Gate",
+            16500,
+            chidinma,
+        ),
+        (
+            "MTH 101, 102 & 201 Past Questions Bundle",
+            "Complete neatly solved past questions + key formulas booklet from 2018–2025. Zero torn pages, super clean.",
+            "books",
+            "Neatly Used",
+            "BOOC / Science",
+            "BOOC Front Steps",
+            3500,
+            tunde,
+        ),
+        (
+            "Creamy Greek Yoghurt & Granola Parfait (500ml)",
+            "Freshly chilled today with crunchy granola, grapes, coconut flakes & honey drizzle. Pick up at Moremi or SUB!",
+            "snacks",
+            "Freshly Made",
+            "Moremi Hall",
+            "Moremi Hall Car Park",
+            3000,
+            zainab,
+        ),
+        (
+            "Rechargeable LED Reading Lamp + Mini Fan",
+            "Lasts 8+ hours on full charge. Perfect for H.O.L night class or hostel reading when light goes off.",
+            "hostel",
+            "Neatly Used",
+            "Fajuyi Hall (Faj)",
+            "Fajuyi Cafeteria Walkway",
+            7500,
+            tunde,
+        ),
+        (
+            "Original Casio fx-991EX ClassWiz Calculator",
+            "Genuine solar + battery ClassWiz for Engineering, Science & Economics exams. Comes with hard slide cover.",
+            "gadgets",
+            "Brand New",
+            "SUB (Students' Union)",
+            "SUB Balcony / Bookshop Side",
+            14000,
+            chidinma,
+        ),
+        (
+            "Binatone 1.7L Fast-Boil Electric Kettle",
+            "Graduating soon so clearing my room! Boils noodles & tea water in 2 minutes. Clean inside, works 100%.",
+            "hostel",
+            "Neatly Used",
+            "Angola Hall",
+            "Angola Hall Entrance",
+            11000,
+            tunde,
+        ),
+        (
+            "Clean White Air Force Sneakers (Size 43)",
+            "Worn only twice for department dinner. Zero sole wear, crisp laces — test fit before confirming meetup code!",
+            "fashion",
+            "Neatly Used",
+            "Awolowo Hall (Awo)",
+            "Awo Annex Porter's Lodge",
+            22000,
+            chidinma,
+        ),
+        (
+            "6kg Camp Gas Cylinder + Burner Head",
+            "Half-filled with gas, strong burner head, zero leaks. Selling because I'm relocating off-campus after exams.",
+            "hostel",
+            "Neatly Used",
+            "Mozambique Hall (Moz)",
+            "Mozambique Front Gate",
+            18500,
+            zainab,
+        ),
+    ]
+
+    for (title, desc, cat, cond, bldg, spot, price, seller_id) in market_listings:
+        conn.execute(
+            """
+            INSERT INTO requests (
+                type, title, description, category, condition, image_data,
+                building, exact_spot, price_ngn, buyer_fee_ngn, deposit_ngn,
+                duration_mins, status, requester_id, helper_id, pickup_code,
+                return_code, expires_at, created_at
+            ) VALUES ('market', ?, ?, ?, ?, '', ?, ?, ?, ?, 0, 0, 'open', ?, NULL, ?, ?, ?, ?)
+            """,
+            (
+                title,
+                desc,
+                cat,
+                cond,
+                bldg,
+                spot,
+                price,
+                BUYER_FEE_NGN,
+                seller_id,
+                make_code("M"),
+                make_code("D"),
+                ts + 86400 * 14,
+                ts - secrets.randbelow(7200),
+            ),
+        )
+
+    side_items = [
+        (
+            "rental",
+            "Borrow: Oraimo 20,000mAh Power Bank (3 hrs)",
+            "Light went off in Awo and my phone is at 6% before an online test! Clean return guaranteed.",
+            "power",
+            "H.O.L (Main Library)",
+            "Reading Room 2, Window Side",
+            700,
+            3000,
+            180,
+            chidinma,
+            45,
+        ),
+        (
+            "rental",
+            "Borrow: Casio fx-991EX Calculator (2 hrs)",
+            "Forgot mine in Angola Hall and MTH 201 test starts in 20 mins at BOOC! Will return right after.",
+            "academics",
+            "BOOC / Science",
+            "BOOC Front Steps",
+            1000,
+            4000,
+            120,
+            ibrahim,
+            30,
+        ),
+        (
+            "rental",
+            "Borrow: Black Suit Jacket for Defense (3 hrs)",
+            "Supervisor shifted my project defense to 2 PM today! Clean return in 3 hours guaranteed.",
+            "wardrobe",
+            "Oduduwa Hall / Law",
+            "Law Car Park Walkway",
+            2500,
+            5000,
+            180,
+            zainab,
+            55,
+        ),
+        (
+            "favor",
+            "Bring Jollof Rice & Turkey from New Buka",
+            "Stuck finishing CSC 301 assignment! I'll reimburse food cost on drop-off + ₦600 tip.",
+            "food",
+            "Awolowo Hall (Awo)",
+            "Awo Annex Entrance",
+            600,
+            0,
+            35,
+            tunde,
+            35,
+        ),
+        (
+            "favor",
+            "Hold my spot in Clearance / Course Reg line",
+            "Need someone to hold my place for 20 mins while I sprint to SUB to print one missing form.",
+            "queue",
+            "Spider / Humanities",
+            "Ground Floor Registration Line",
+            1000,
+            0,
+            20,
+            zainab,
+            25,
+        ),
+        (
+            "favor",
+            "Print 12-page PDF & bind at SUB",
+            "I'll send the file right in chat once you accept. Bring to Moremi main gate please!",
+            "printing",
+            "Moremi Hall",
+            "Moremi Main Gate",
+            500,
+            0,
+            40,
+            ibrahim,
+            40,
+        ),
+    ]
+
+    for (
+        req_type,
+        title,
+        desc,
+        cat,
+        bldg,
+        spot,
+        price,
+        deposit,
+        duration,
+        req_uid,
+        exp_mins,
+    ) in side_items:
+        total_lock = price + deposit + BUYER_FEE_NGN
+        cur = conn.execute(
+            """
+            INSERT INTO requests (
+                type, title, description, category, condition, image_data,
+                building, exact_spot, price_ngn, buyer_fee_ngn, deposit_ngn,
+                duration_mins, status, requester_id, helper_id, pickup_code,
+                return_code, expires_at, created_at
+            ) VALUES (?, ?, ?, ?, '', '', ?, ?, ?, ?, ?, ?, 'open', ?, NULL, ?, ?, ?, ?)
+            """,
+            (
+                req_type,
+                title,
+                desc,
+                cat,
+                bldg,
+                spot,
+                price,
+                BUYER_FEE_NGN,
+                deposit,
+                duration,
+                req_uid,
+                make_code("P"),
+                make_code("R"),
+                ts + exp_mins * 60,
+                ts - secrets.randbelow(900),
+            ),
+        )
+        req_id = cur.lastrowid
+        conn.execute(
+            """
+            UPDATE users
+            SET wallet_balance_ngn = wallet_balance_ngn - ?,
+                held_balance_ngn = held_balance_ngn + ?
+            WHERE id = ?
+            """,
+            (total_lock, total_lock, req_uid),
+        )
+        conn.execute(
+            """
+            INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+            VALUES (?, ?, 'escrow_lock', ?, ?, 'Safe Payment Hold', ?)
+            """,
+            (req_uid, req_id, -total_lock, f"Held safely (+₦50 fee): {title}", ts - 300),
+        )
+
+
+def serialize_user(row: sqlite3.Row) -> dict:
+    ts = now_ts()
+    r_cnt = max(int(row["rating_count"]), 1)
+    avg_rating = round(float(row["rating_sum"]) / r_cnt, 1)
+    pass_until = int(row["seller_pass_until"] or 0)
+    pass_active = pass_until > ts
+    days_left = max(0, int((pass_until - ts + 86399) // 86400)) if pass_active else 0
+
+    return {
+        "id": row["id"],
+        "full_name": row["full_name"],
+        "email": row["email"],
+        "university": row["university"],
+        "department": row["department"],
+        "matric_no": row["matric_no"],
+        "hostel_zone": row["hostel_zone"],
+        "avatar_initials": row["avatar_initials"],
+        "avatar_color": row["avatar_color"],
+        "wallet_balance_ngn": row["wallet_balance_ngn"],
+        "held_balance_ngn": row["held_balance_ngn"],
+        "seller_pass_active": pass_active,
+        "seller_pass_until": pass_until,
+        "seller_pass_days_left": days_left,
+        "is_admin": bool(row["is_admin"]),
+        "rating": avg_rating,
+        "rating_count": row["rating_count"],
+        "completed_sales": row["completed_sales"],
+        "completed_favors": row["completed_favors"],
+        "completed_rentals": row["completed_rentals"],
+        "verified_edu": bool(row["verified_edu"]),
+    }
+
+
+def serialize_request(row: sqlite3.Row, viewer_id: int | None = None) -> dict:
+    is_requester = viewer_id is not None and row["requester_id"] == viewer_id
+    is_helper = viewer_id is not None and row["helper_id"] == viewer_id
+    can_see_codes = is_requester or is_helper
+
+    return {
+        "id": row["id"],
+        "type": row["type"],
+        "title": row["title"],
+        "description": row["description"],
+        "category": row["category"],
+        "condition": row["condition"],
+        "image_data": row["image_data"],
+        "building": row["building"],
+        "exact_spot": row["exact_spot"],
+        "price_ngn": row["price_ngn"],
+        "buyer_fee_ngn": row["buyer_fee_ngn"],
+        "deposit_ngn": row["deposit_ngn"],
+        "duration_mins": row["duration_mins"],
+        "status": row["status"],
+        "requester_id": row["requester_id"],
+        "helper_id": row["helper_id"],
+        "requester": {
+            "id": row["requester_id"],
+            "full_name": row["req_name"],
+            "department": row["req_dept"],
+            "university": row["req_uni"],
+            "avatar_initials": row["req_initials"],
+            "avatar_color": row["req_color"],
+            "rating": round(float(row["req_rsum"]) / max(int(row["req_rcnt"]), 1), 1),
+            "seller_pass_active": int(row["req_pass_until"] or 0) > now_ts(),
+            "verified_edu": True,
+        },
+        "helper": (
+            {
+                "id": row["helper_id"],
+                "full_name": row["hlp_name"],
+                "department": row["hlp_dept"],
+                "university": row["hlp_uni"],
+                "avatar_initials": row["hlp_initials"],
+                "avatar_color": row["hlp_color"],
+                "rating": round(float(row["hlp_rsum"]) / max(int(row["hlp_rcnt"]), 1), 1),
+                "verified_edu": True,
+            }
+            if row["helper_id"] is not None
+            else None
+        ),
+        "pickup_code": row["pickup_code"] if can_see_codes else None,
+        "return_code": row["return_code"] if can_see_codes else None,
+        "expires_at": row["expires_at"],
+        "accepted_at": row["accepted_at"],
+        "picked_up_at": row["picked_up_at"],
+        "completed_at": row["completed_at"],
+        "created_at": row["created_at"],
+        "viewer_role": (
+            "requester" if is_requester else ("helper" if is_helper else "viewer")
+        ),
+    }
+
+
+REQUEST_SELECT = """
+    SELECT r.*,
+           u1.full_name AS req_name, u1.department AS req_dept, u1.university AS req_uni,
+           u1.avatar_initials AS req_initials, u1.avatar_color AS req_color,
+           u1.rating_sum AS req_rsum, u1.rating_count AS req_rcnt,
+           u1.seller_pass_until AS req_pass_until,
+           u2.full_name AS hlp_name, u2.department AS hlp_dept, u2.university AS hlp_uni,
+           u2.avatar_initials AS hlp_initials, u2.avatar_color AS hlp_color,
+           u2.rating_sum AS hlp_rsum, u2.rating_count AS hlp_rcnt
+    FROM requests r
+    JOIN users u1 ON u1.id = r.requester_id
+    LEFT JOIN users u2 ON u2.id = r.helper_id
+"""

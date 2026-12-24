@@ -1,0 +1,7 @@
+quaddrop.db
+quaddrop.db-wal
+quaddrop.db-shm
+__pycache__/
+*.pyc
+.env
+.vercel/
