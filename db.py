@@ -339,6 +339,18 @@ PG_SCHEMA_STATEMENTS = [
         created_at BIGINT NOT NULL
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS rate_limits (
+        id SERIAL PRIMARY KEY,
+        bucket TEXT NOT NULL,
+        client_key TEXT NOT NULL,
+        created_at BIGINT NOT NULL
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_rate_limits_lookup
+    ON rate_limits (bucket, client_key, created_at)
+    """,
 ]
 
 
@@ -524,6 +536,15 @@ def init_db():
                 referral_count INTEGER NOT NULL DEFAULT 0,
                 created_at INTEGER NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS rate_limits (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                bucket TEXT NOT NULL,
+                client_key TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_rate_limits_lookup
+            ON rate_limits (bucket, client_key, created_at);
             """
             )
 

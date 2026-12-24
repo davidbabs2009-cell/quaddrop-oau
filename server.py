@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import io
 import json
 import mimetypes
@@ -16,6 +17,84 @@ import db
 PUBLIC_DIR = Path(__file__).parent / "public"
 SESSION_COOKIE = "qd_session"
 SESSION_TTL = 60 * 60 * 24 * 14  # 14 days
+
+CSP_HEADER = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline' https://api.fontshare.com https://fonts.googleapis.com; "
+    "font-src 'self' https://cdn.fontshare.com https://api.fontshare.com https://fonts.gstatic.com data:; "
+    "img-src 'self' data: blob:; "
+    "media-src 'self' blob:; "
+    "connect-src 'self'; "
+    "frame-ancestors 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'"
+)
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Content-Security-Policy": CSP_HEADER,
+}
+
+
+def hash_session_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def safe_csv_cell(val) -> str:
+    """Prevent Excel/Google Sheets CSV formula injection (OWASP defense)."""
+    s = str(val if val is not None else "")
+    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + s
+    return s
+
+
+def normalize_ng_phone(raw: str) -> str:
+    digits = re.sub(r"\D", "", str(raw or ""))
+    if digits.startswith("234") and len(digits) == 13:
+        digits = "0" + digits[3:]
+    return digits
+
+
+def canonical_email(raw: str) -> str:
+    email = str(raw or "").strip().lower()
+    if "@" not in email:
+        return email
+    local, domain = email.split("@", 1)
+    if "+" in local:
+        local = local.split("+", 1)[0]
+    if domain in ("gmail.com", "googlemail.com"):
+        local = local.replace(".", "")
+        domain = "gmail.com"
+    return f"{local}@{domain}"
+
+
+def check_rate_limit(conn, bucket: str, client_key: str, max_hits: int, window_secs: int) -> bool:
+    ts = db.now_ts()
+    cutoff = ts - window_secs
+    conn.execute("DELETE FROM rate_limits WHERE created_at < ?", (cutoff,))
+    cnt = conn.execute(
+        "SELECT COUNT(*) AS c FROM rate_limits WHERE bucket = ? AND client_key = ? AND created_at >= ?",
+        (bucket, client_key, cutoff),
+    ).fetchone()["c"]
+    return int(cnt) < max_hits
+
+
+def record_rate_hit(conn, bucket: str, client_key: str):
+    conn.execute(
+        "INSERT INTO rate_limits (bucket, client_key, created_at) VALUES (?, ?, ?)",
+        (bucket, client_key, db.now_ts()),
+    )
+
+
+def clear_rate_hits(conn, bucket: str, client_key: str):
+    conn.execute(
+        "DELETE FROM rate_limits WHERE bucket = ? AND client_key = ?",
+        (bucket, client_key),
+    )
 
 
 class APIError(Exception):
@@ -35,12 +114,15 @@ def format_public_name(full_name: str) -> str:
 
 
 def create_session(conn, user_id: int) -> str:
-    token = secrets.token_urlsafe(32)
+    ts = db.now_ts()
+    conn.execute("DELETE FROM sessions WHERE expires_at < ?", (ts,))
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hash_session_token(raw_token)
     conn.execute(
         "INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)",
-        (token, user_id, db.now_ts() + SESSION_TTL),
+        (token_hash, user_id, ts + SESSION_TTL),
     )
-    return token
+    return raw_token
 
 
 def get_request_by_id(conn, req_id: int, viewer_id: int | None):
@@ -56,24 +138,62 @@ class QuadDropHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         print(f"[QuadDrop OAU] {self.address_string()} - {format % args}")
 
+    def get_client_ip(self) -> str:
+        xff = self.headers.get("X-Forwarded-For", "")
+        if xff:
+            return xff.split(",")[0].strip()[:64]
+        xri = self.headers.get("X-Real-IP", "").strip()
+        if xri:
+            return xri[:64]
+        return (self.client_address[0] if self.client_address else "unknown")[:64]
+
+    def is_https(self) -> bool:
+        proto = (self.headers.get("X-Forwarded-Proto") or "").lower()
+        return proto == "https" or bool(os.environ.get("VERCEL"))
+
+    def enforce_same_origin(self):
+        sec_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        if sec_site == "cross-site":
+            raise APIError(403, "Cross-site requests are not allowed.")
+        origin = (self.headers.get("Origin") or "").strip()
+        if origin:
+            origin_host = (urlparse(origin).netloc or "").lower()
+            req_host = (
+                self.headers.get("X-Forwarded-Host")
+                or self.headers.get("Host")
+                or ""
+            ).split(",")[0].strip().lower()
+            if req_host and origin_host and origin_host != req_host:
+                raise APIError(403, "Cross-origin request blocked.")
+
+    def send_security_headers(self):
+        for k, v in SECURITY_HEADERS.items():
+            self.send_header(k, v)
+        if self.is_https():
+            self.send_header(
+                "Strict-Transport-Security",
+                "max-age=63072000; includeSubDomains; preload",
+            )
+
     def send_json(self, status: int, data: dict, extra_headers: dict | None = None):
         body = json.dumps(data).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_security_headers()
         if extra_headers:
             for k, v in extra_headers.items():
                 self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
-    def read_json_body(self) -> dict:
+    def read_json_body(self, max_bytes: int = 2_500_000) -> dict:
         length = int(self.headers.get("Content-Length", "0") or 0)
         if length == 0:
             return {}
-        if length > 2_500_000:
-            raise APIError(413, "Image or request payload is too large (max 2.5MB).")
+        if length > max_bytes:
+            raise APIError(413, "Request payload is too large.")
         raw = self.rfile.read(length)
         try:
             data = json.loads(raw.decode("utf-8"))
@@ -101,13 +221,14 @@ class QuadDropHandler(BaseHTTPRequestHandler):
             if required:
                 raise APIError(401, "Please sign in with your OAU email.")
             return None
+        token_hash = hash_session_token(token)
         row = conn.execute(
             """
             SELECT u.* FROM sessions s
             JOIN users u ON u.id = s.user_id
-            WHERE s.token = ? AND s.expires_at > ?
+            WHERE (s.token = ? OR s.token = ?) AND s.expires_at > ?
             """,
-            (token, db.now_ts()),
+            (token_hash, token, db.now_ts()),
         ).fetchone()
         if not row and required:
             raise APIError(401, "Session expired. Please sign in again.")
@@ -120,12 +241,13 @@ class QuadDropHandler(BaseHTTPRequestHandler):
         return user
 
     def cookie_header(self, token: str | None) -> dict:
+        sec_attr = "; Secure" if self.is_https() else ""
         if token is None:
             return {
-                "Set-Cookie": f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
+                "Set-Cookie": f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax{sec_attr}; Max-Age=0"
             }
         return {
-            "Set-Cookie": f"{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL}"
+            "Set-Cookie": f"{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax{sec_attr}; Max-Age={SESSION_TTL}"
         }
 
     def serve_static(self, url_path: str):
@@ -192,6 +314,7 @@ class QuadDropHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(total_len))
+        self.send_security_headers()
         if file_path.name == "sw.js":
             self.send_header("Cache-Control", "no-cache")
         self.end_headers()
@@ -389,13 +512,13 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                 writer.writerow(
                     [
                         idx,
-                        r["full_name"],
-                        r["email"],
-                        r["whatsapp"],
-                        r["hall"],
-                        r["role"],
-                        r["referral_code"],
-                        r["referred_by"],
+                        safe_csv_cell(r["full_name"]),
+                        safe_csv_cell(r["email"]),
+                        safe_csv_cell(r["whatsapp"]),
+                        safe_csv_cell(r["hall"]),
+                        safe_csv_cell(r["role"]),
+                        safe_csv_cell(r["referral_code"]),
+                        safe_csv_cell(r["referred_by"]),
                         r["referral_count"],
                         "YES" if int(r["referral_count"]) >= 3 else "NO",
                         joined,
@@ -409,6 +532,7 @@ class QuadDropHandler(BaseHTTPRequestHandler):
             )
             self.send_header("Content-Length", str(len(csv_bytes)))
             self.send_header("Cache-Control", "no-store")
+            self.send_security_headers()
             self.end_headers()
             self.wfile.write(csv_bytes)
             return
@@ -640,7 +764,10 @@ class QuadDropHandler(BaseHTTPRequestHandler):
         raise APIError(404, "API endpoint not found.")
 
     def handle_api_post(self, path: str):
-        body = self.read_json_body()
+        self.enforce_same_origin()
+        max_len = 16_384 if path in ("/api/waitlist", "/api/auth/login", "/api/auth/signup") else 2_500_000
+        body = self.read_json_body(max_bytes=max_len)
+        client_ip = self.get_client_ip()
 
         if db.WAITLIST_ONLY and not (
             path in ("/api/waitlist", "/api/auth/login", "/api/auth/logout")
@@ -652,25 +779,41 @@ class QuadDropHandler(BaseHTTPRequestHandler):
             )
 
         if path == "/api/waitlist":
-            full_name = str(body.get("full_name", "")).strip()
-            email = str(body.get("email", "")).strip().lower()
-            whatsapp = str(body.get("whatsapp", "")).strip()
-            hall = str(body.get("hall", "Awolowo Hall (Awo)")).strip() or "Awolowo Hall (Awo)"
+            # Silent bot honeypot check
+            if str(body.get("website", "")).strip():
+                raise APIError(400, "Invalid submission.")
+
+            full_name = str(body.get("full_name", "")).strip()[:80]
+            email = str(body.get("email", "")).strip().lower()[:120]
+            whatsapp = str(body.get("whatsapp", "")).strip()[:20]
+            hall = (str(body.get("hall", "Awolowo Hall (Awo)")).strip() or "Awolowo Hall (Awo)")[:60]
             role = str(body.get("role", "both")).strip().lower()
-            referred_by = str(body.get("referred_by", "")).strip().upper()
+            referred_by = str(body.get("referred_by", "")).strip().upper()[:24]
 
             if len(full_name) < 2:
                 raise APIError(400, "Enter your name to join the OAU waitlist.")
             if "@" not in email or "." not in email.split("@", 1)[-1]:
                 raise APIError(400, "Enter a valid email address.")
-            if len(re.sub(r"\D", "", whatsapp)) < 10:
+            norm_phone = normalize_ng_phone(whatsapp)
+            if len(norm_phone) < 10 or len(norm_phone) > 15:
                 raise APIError(400, "Enter a valid Nigerian WhatsApp number (e.g. 08012345678).")
             if role not in ("buyer", "seller", "both"):
                 role = "both"
 
+            canon_mail = canonical_email(email)
             ts = db.now_ts()
             with db.get_conn() as conn:
+                if not check_rate_limit(conn, "waitlist_ip", client_ip, max_hits=6, window_secs=900):
+                    raise APIError(429, "Too many waitlist attempts from this network. Try again in 15 minutes.")
+
                 existing = conn.execute("SELECT * FROM waitlist WHERE email = ?", (email,)).fetchone()
+                if not existing:
+                    all_rows = conn.execute("SELECT * FROM waitlist").fetchall()
+                    for r in all_rows:
+                        if canonical_email(r["email"]) == canon_mail or normalize_ng_phone(r["whatsapp"]) == norm_phone:
+                            existing = r
+                            break
+
                 if existing:
                     pos = conn.execute(
                         "SELECT COUNT(*) AS c FROM waitlist WHERE id <= ?", (existing["id"],)
@@ -679,16 +822,22 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                         200, {"already_joined": True, "entry": dict(existing), "position": pos}
                     )
 
+                record_rate_hit(conn, "waitlist_ip", client_ip)
+
                 ref_code = db.make_referral_code(full_name)
                 while conn.execute("SELECT id FROM waitlist WHERE referral_code = ?", (ref_code,)).fetchone():
                     ref_code = db.make_referral_code(full_name)
 
                 valid_ref = ""
-                if referred_by:
+                if referred_by and referred_by != ref_code:
                     ref_owner = conn.execute(
-                        "SELECT id FROM waitlist WHERE referral_code = ?", (referred_by,)
+                        "SELECT id, email, whatsapp FROM waitlist WHERE referral_code = ?", (referred_by,)
                     ).fetchone()
-                    if ref_owner:
+                    if (
+                        ref_owner
+                        and canonical_email(ref_owner["email"]) != canon_mail
+                        and normalize_ng_phone(ref_owner["whatsapp"]) != norm_phone
+                    ):
                         valid_ref = referred_by
                         conn.execute(
                             "UPDATE waitlist SET referral_count = referral_count + 1 WHERE id = ?",
@@ -702,7 +851,7 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                         referral_code, referred_by, referral_count, created_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
                     """,
-                    (full_name, email, whatsapp, hall, role, ref_code, valid_ref, ts),
+                    (full_name, email, norm_phone, hall, role, ref_code, valid_ref, ts),
                 )
                 entry = conn.execute("SELECT * FROM waitlist WHERE id = ?", (cur.lastrowid,)).fetchone()
                 pos = conn.execute("SELECT COUNT(*) AS c FROM waitlist").fetchone()["c"]
@@ -779,16 +928,27 @@ class QuadDropHandler(BaseHTTPRequestHandler):
             )
 
         if path == "/api/auth/login":
-            email = str(body.get("email", "")).strip().lower()
-            password = str(body.get("password", ""))
+            email = str(body.get("email", "")).strip().lower()[:120]
+            password = str(body.get("password", ""))[:128]
+            login_key = f"{client_ip}:{email}"
+            auth_failed = False
             with db.get_conn() as conn:
+                if not check_rate_limit(conn, "login_fail", client_ip, max_hits=10, window_secs=900) or not check_rate_limit(conn, "login_fail_acct", login_key, max_hits=5, window_secs=900):
+                    raise APIError(429, "Too many failed sign-in attempts. Please wait 15 minutes and try again.")
                 user = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
                 if not user or not db.verify_password(password, user["password_hash"], user["salt"]):
-                    raise APIError(401, "Invalid OAU email or password.")
-                token = create_session(conn, user["id"])
-                return self.send_json(
-                    200, {"user": db.serialize_user(user)}, self.cookie_header(token)
-                )
+                    record_rate_hit(conn, "login_fail", client_ip)
+                    record_rate_hit(conn, "login_fail_acct", login_key)
+                    auth_failed = True
+                else:
+                    clear_rate_hits(conn, "login_fail_acct", login_key)
+                    token = create_session(conn, user["id"])
+                    user_payload = db.serialize_user(user)
+            if auth_failed:
+                raise APIError(401, "Invalid OAU email or password.")
+            return self.send_json(
+                200, {"user": user_payload}, self.cookie_header(token)
+            )
 
         if path == "/api/auth/demo":
             if db.PRODUCTION_MODE:
@@ -808,8 +968,9 @@ class QuadDropHandler(BaseHTTPRequestHandler):
         if path == "/api/auth/logout":
             token = self.get_session_token()
             if token:
+                token_hash = hash_session_token(token)
                 with db.get_conn() as conn:
-                    conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+                    conn.execute("DELETE FROM sessions WHERE token = ? OR token = ?", (token_hash, token))
             return self.send_json(200, {"ok": True}, self.cookie_header(None))
 
         if path == "/api/seller-pass/subscribe":
