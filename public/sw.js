@@ -1,5 +1,5 @@
-const CACHE_NAME = "quaddrop-oau-v11";
-const SHELL_ASSETS = ["/", "/app", "/app.html", "/safety.html", "/landing.css", "/styles.css", "/app.js", "/qr.js", "/icon.svg", "/manifest.webmanifest"];
+const CACHE_NAME = "quaddrop-oau-v13";
+const SHELL_ASSETS = ["/", "/app", "/app.html", "/safety.html", "/landing.css", "/motion.js", "/fonts/archivo.woff2", "/img/mark.svg", "/img/weave.svg", "/img/meet.svg", "/img/campus.svg", "/img/weave-texture.webp", "/styles.css", "/app.js", "/qr.js", "/icon.svg", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
