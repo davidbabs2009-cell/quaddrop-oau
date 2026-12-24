@@ -528,7 +528,9 @@ def init_db():
 
         ensure_founder_admin(conn)
 
-        if not PRODUCTION_MODE:
+        if PRODUCTION_MODE:
+            purge_sample_waitlist_data(conn)
+        else:
             non_admin_count = conn.execute(
                 "SELECT COUNT(*) AS c FROM users WHERE is_admin = 0"
             ).fetchone()["c"]
@@ -577,6 +579,32 @@ def ensure_founder_admin(conn):
             ts + 365 * 86400,
             ts,
         ),
+    )
+
+
+SAMPLE_WAITLIST_EMAILS = (
+    "seyi.o@student.oauife.edu.ng",
+    "temi.afolabi@student.oauife.edu.ng",
+    "dami.akin@student.oauife.edu.ng",
+    "favour.eze@student.oauife.edu.ng",
+    "yusuf.a@student.oauife.edu.ng",
+    "precious.n@student.oauife.edu.ng",
+    "bolu.dada@student.oauife.edu.ng",
+    "aisha.l@student.oauife.edu.ng",
+    "emma.ojo@student.oauife.edu.ng",
+    "kemi.b@student.oauife.edu.ng",
+    "tochi.obi@student.oauife.edu.ng",
+    "ola.bakare@student.oauife.edu.ng",
+    "chisom.n@student.oauife.edu.ng",
+    "farouk.s@student.oauife.edu.ng",
+)
+
+
+def purge_sample_waitlist_data(conn):
+    placeholders = ", ".join("?" for _ in SAMPLE_WAITLIST_EMAILS)
+    conn.execute(
+        f"DELETE FROM waitlist WHERE email IN ({placeholders})",
+        SAMPLE_WAITLIST_EMAILS,
     )
 
 
