@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="en-NG">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#1f45c4" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Founder Admin: QuadDrop OAU</title>
+  <link rel="icon" href="/img/mark.svg" type="image/svg+xml" />
+  <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/landing.css" />
+  <style>
+    .adm-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px;
+      background: var(--gold); color: var(--navy);
+      font-size: 12px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;
+    }
+    .adm-header-actions { display: flex; align-items: center; gap: 10px; }
+    .adm-hero {
+      background: var(--texture), var(--cobalt); color: var(--white);
+      padding: clamp(32px, 5vw, 56px) 0 clamp(28px, 4vw, 44px);
+    }
+    .adm-hero-in {
+      display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px;
+    }
+    .adm-hero h1 {
+      font-size: clamp(34px, 5vw, 56px); font-weight: 900; line-height: 0.98;
+    }
+    .adm-hero p { margin-top: 8px; color: rgb(255 255 255 / 0.84); font-size: 17px; }
+    .adm-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .adm-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 12px; border-radius: 999px;
+      font-size: 13px; font-weight: 700;
+      background: rgb(255 255 255 / 0.14); color: var(--white);
+      border: 1px solid rgb(255 255 255 / 0.22);
+    }
+    .adm-pill.ok { background: #14532d; border-color: #22c55e; color: #dcfce7; }
+    .adm-pill.warn { background: #78350f; border-color: var(--gold); color: #fef3c7; }
+
+    .adm-main { padding: clamp(28px, 4vw, 48px) 0 80px; }
+
+    /* Login Card */
+    .login-wrap { max-width: 460px; margin: 16px auto 0; }
+    .card {
+      background: var(--white); border: 2px solid var(--rule);
+      border-radius: var(--radius-lg); padding: clamp(20px, 3vw, 28px);
+    }
+    .card h2 {
+      font-size: clamp(26px, 3.2vw, 34px); margin-bottom: 6px; color: var(--navy);
+    }
+    .card-sub { font-size: 15px; color: var(--ink-soft); margin-bottom: 20px; }
+    .adm-field { margin-bottom: 16px; }
+    .adm-field label {
+      display: block; font-size: 14px; font-weight: 700; color: var(--navy); margin-bottom: 6px;
+    }
+    .adm-input, .adm-select {
+      width: 100%; min-height: 48px; padding: 10px 14px;
+      border: 2px solid var(--rule); border-radius: var(--radius);
+      background: var(--white); color: var(--ink); font-size: 16px;
+    }
+    .adm-input:focus, .adm-select:focus { border-color: var(--cobalt); outline: none; }
+    .adm-err {
+      background: #fef2f2; border: 2px solid var(--tomato); color: var(--tomato-text);
+      padding: 12px 14px; border-radius: var(--radius); font-size: 14px; font-weight: 700;
+      margin-bottom: 16px;
+    }
+
+    /* Stats Row */
+    .stats-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 16px; margin-bottom: 28px;
+    }
+    .stat-card {
+      background: var(--sky); border: 2px solid var(--rule);
+      border-radius: var(--radius-lg); padding: 18px 20px;
+    }
+    .stat-card.gold { background: #fff9e6; border-color: var(--gold); }
+    .stat-card.navy { background: var(--texture), var(--navy); border-color: var(--navy); color: var(--white); }
+    .stat-label {
+      font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;
+      color: var(--ink-soft);
+    }
+    .stat-card.navy .stat-label { color: rgb(255 255 255 / 0.78); }
+    .stat-val {
+      font-family: var(--font); font-stretch: 62%; font-weight: 900;
+      font-size: clamp(32px, 4vw, 44px); line-height: 1.05; margin-top: 6px;
+      font-variant-numeric: tabular-nums; color: var(--navy);
+    }
+    .stat-card.navy .stat-val { color: var(--gold); }
+    .stat-meta { font-size: 13.5px; color: var(--ink-soft); margin-top: 4px; font-weight: 600; }
+    .stat-card.navy .stat-meta { color: rgb(255 255 255 / 0.8); }
+
+    /* Tabs */
+    .adm-tabs {
+      display: flex; flex-wrap: wrap; gap: 8px;
+      border-bottom: 2px solid var(--rule); padding-bottom: 12px; margin-bottom: 24px;
+    }
+    .adm-tab {
+      min-height: 44px; padding: 0 18px; border: 2px solid var(--rule);
+      border-radius: var(--radius); background: var(--white); color: var(--ink);
+      font-size: 15px; font-weight: 700; cursor: pointer;
+      transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+    .adm-tab:hover { background: var(--sky); }
+    .adm-tab.active {
+      background: var(--cobalt); border-color: var(--cobalt); color: var(--white);
+    }
+
+    /* Toolbar */
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+      justify-content: space-between; margin-bottom: 18px;
+    }
+    .toolbar-filters { display: flex; flex-wrap: wrap; gap: 10px; flex: 1; min-width: 240px; }
+    .toolbar-filters .adm-input { max-width: 300px; min-height: 44px; font-size: 15px; }
+    .toolbar-filters .adm-select { width: auto; min-width: 160px; min-height: 44px; font-size: 15px; }
+    .toolbar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .btn-sm { min-height: 42px; padding: 0 16px; font-size: 14.5px; }
+    .btn-tomato { background: var(--tomato); color: var(--white); }
+    .btn-tomato:hover { background: var(--tomato-text); }
+
+    /* Table */
+    .table-wrap {
+      border: 2px solid var(--rule); border-radius: var(--radius-lg);
+      overflow-x: auto; background: var(--white);
+    }
+    table.adm-table {
+      width: 100%; border-collapse: collapse; font-size: 15px; min-width: 780px;
+    }
+    .adm-table th {
+      text-align: left; padding: 13px 16px; background: var(--sky);
+      color: var(--navy); font-size: 12.5px; font-weight: 800;
+      text-transform: uppercase; letter-spacing: 0.04em;
+      border-bottom: 2px solid var(--rule);
+    }
+    .adm-table td {
+      padding: 13px 16px; border-bottom: 1px solid var(--rule); vertical-align: middle;
+    }
+    .adm-table tr:last-child td { border-bottom: 0; }
+    .adm-table tbody tr:hover { background: #f8faff; }
+
+    .student-name { font-weight: 800; color: var(--navy); font-size: 15.5px; }
+    .student-email { font-size: 13px; color: var(--ink-soft); }
+    .tag {
+      display: inline-block; padding: 3px 9px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.03em;
+      background: var(--sky); color: var(--cobalt-dark);
+    }
+    .tag.seller { background: #fff3c4; color: #78350f; }
+    .tag.free { background: #dcfce7; color: #166534; }
+    .tag.open { background: #fee2e2; color: #b91c1c; }
+    .tag.done { background: #dcfce7; color: #166534; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; font-weight: 700; color: var(--cobalt-dark); }
+    .wa-link {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 5px 10px; border-radius: 8px; text-decoration: none;
+      background: #dcfce7; color: #14532d; font-size: 13px; font-weight: 800;
+      white-space: nowrap;
+    }
+    .wa-link:hover { background: #bbf7d0; }
+
+    /* Two-column Referrers + Halls */
+    .split-grid {
+      display: grid; grid-template-columns: 1.35fr 0.95fr; gap: 22px; align-items: start;
+    }
+    @media (max-width: 900px) {
+      .split-grid { grid-template-columns: 1fr; }
+    }
+    .rank-list { display: flex; flex-direction: column; gap: 10px; }
+    .rank-row {
+      display: flex; align-items: center; gap: 12px; padding: 13px 15px;
+      border: 2px solid var(--rule); border-radius: var(--radius); background: var(--white);
+    }
+    .rank-row.top { border-color: var(--gold); background: #fffdf5; }
+    .rank-num {
+      width: 34px; height: 34px; border-radius: 10px; flex: none;
+      display: grid; place-items: center; font-weight: 900; font-size: 15px;
+      background: var(--sky); color: var(--navy);
+    }
+    .rank-row.top .rank-num { background: var(--gold); color: var(--navy); }
+    .rank-info { flex: 1; min-width: 0; }
+    .rank-right { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; flex: none; }
+
+    .hall-bar-row { margin-bottom: 14px; }
+    .hall-bar-row:last-child { margin-bottom: 0; }
+    .hall-bar-top {
+      display: flex; justify-content: space-between; font-size: 14.5px; font-weight: 700;
+      color: var(--navy); margin-bottom: 6px;
+    }
+    .hall-bar-track {
+      height: 11px; border-radius: 999px; background: var(--sky); overflow: hidden;
+    }
+    .hall-bar-fill {
+      height: 100%; border-radius: 999px; background: var(--cobalt);
+    }
+    .hall-bar-fill.lead { background: var(--gold); }
+
+    /* Revenue & Disputes */
+    .ledger-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      padding: 13px 0; border-bottom: 1px solid var(--rule);
+    }
+    .ledger-row:last-child { border-bottom: 0; }
+    .dispute-item {
+      border: 2px solid var(--rule); border-radius: var(--radius-lg);
+      padding: 18px 20px; margin-bottom: 14px; background: var(--white);
+    }
+    .dispute-quote {
+      background: var(--sky); padding: 10px 14px; border-radius: var(--radius);
+      font-size: 14.5px; margin: 10px 0 12px; color: var(--ink);
+    }
+    .empty-box {
+      text-align: center; padding: 38px 20px; color: var(--ink-soft); font-size: 16px;
+    }
+    .toast {
+      position: fixed; bottom: 24px; right: 24px; z-index: 90;
+      background: var(--navy); color: var(--white);
+      border: 2px solid var(--gold); padding: 12px 18px;
+      border-radius: var(--radius); font-size: 14.5px; font-weight: 700;
+      box-shadow: 0 14px 30px rgb(18 36 107 / 0.28);
+    }
+  </style>
+</head>
+<body>
+  <header class="top on-dark">
+    <div class="wrap top-in">
+      <a href="/admin" class="brand">
+        <svg class="logo" viewBox="4 2 118 132" width="34" height="38" aria-hidden="true">
+          <path d="M38 40V32a22 22 0 0 1 44 0v8" fill="none" stroke="currentColor" stroke-width="11"/>
+          <path fill="currentColor" d="M22 38h36v36H12V48a10 10 0 0 1 10-10zM62 38h36a10 10 0 0 1 10 10v26H62zM12 78h46v38H22a10 10 0 0 1-10-10z"/>
+          <path class="drop" d="M66 82h40v30a10 10 0 0 1-10 10H66z"/>
+        </svg>
+        QuadDrop
+        <span class="adm-badge">Admin</span>
+      </a>
+      <div class="adm-header-actions">
+        <a href="/waitlist" class="btn btn-line btn-sm">Public waitlist</a>
+        <button id="btn-logout" class="btn btn-sm" type="button" hidden>Sign out</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="adm-hero on-dark">
+    <div class="wrap adm-hero-in">
+      <div>
+        <h1>Founder Control Room</h1>
+        <p id="hero-sub">Manage your OAU waitlist, top referrers, CSV exports, revenue, and meetup disputes.</p>
+        <div class="adm-pills" id="status-pills"></div>
+      </div>
+      <div id="hero-actions" hidden style="display:flex;flex-wrap:wrap;gap:10px;">
+        <a href="/api/waitlist/export.csv" download="quaddrop-oau-waitlist.csv" class="btn">⬇ Download CSV</a>
+        <button id="btn-refresh" class="btn btn-line" type="button">↻ Refresh data</button>
+      </div>
+    </div>
+  </section>
+  <div class="weave" aria-hidden="true"></div>
+
+  <main class="wrap adm-main">
+    <!-- Login View -->
+    <div id="view-login" class="login-wrap" hidden>
+      <div class="card">
+        <h2>Founder sign in</h2>
+        <p class="card-sub">Private portal for QuadDrop OAU administrators.</p>
+        <div id="login-error" class="adm-err" role="alert" hidden></div>
+        <form id="login-form">
+          <div class="adm-field">
+            <label for="adm-email">Admin email</label>
+            <input id="adm-email" class="adm-input" name="email" type="email" required value="founder@student.oauife.edu.ng" autocomplete="username" />
+          </div>
+          <div class="adm-field">
+            <label for="adm-password">Password</label>
+            <input id="adm-password" class="adm-input" name="password" type="password" required placeholder="Enter Founder Admin password" autocomplete="current-password" />
+          </div>
+          <button id="login-submit" class="btn btn-lg" type="submit" style="width:100%;">Open Founder Dashboard</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Dashboard View -->
+    <div id="view-dash" hidden>
+      <div class="stats-grid" id="stats-grid"></div>
+
+      <div class="adm-tabs" role="tablist">
+        <button class="adm-tab active" data-tab="waitlist" type="button" id="tab-btn-waitlist">📋 Waitlist</button>
+        <button class="adm-tab" data-tab="referrers" type="button" id="tab-btn-referrers">🏆 Referrals &amp; Halls</button>
+        <button class="adm-tab" data-tab="revenue" type="button" id="tab-btn-revenue">₦ Revenue</button>
+        <button class="adm-tab" data-tab="disputes" type="button" id="tab-btn-disputes">🚨 Disputes</button>
+      </div>
+
+      <!-- TAB 1: WAITLIST -->
+      <section id="pane-waitlist">
+        <div class="toolbar">
+          <div class="toolbar-filters">
+            <input id="wl-search" class="adm-input" type="search" placeholder="Search name, email, phone, code…" />
+            <select id="wl-hall-filter" class="adm-select" aria-label="Filter by hostel">
+              <option value="all">All hostels &amp; halls</option>
+            </select>
+            <select id="wl-role-filter" class="adm-select" aria-label="Filter by role">
+              <option value="all">All roles</option>
+              <option value="sellers">Sellers (Seller + Both)</option>
+              <option value="buyer">Buyers only</option>
+            </select>
+          </div>
+          <div class="toolbar-actions">
+            <button id="btn-copy-wa" class="btn btn-cobalt btn-sm" type="button">Copy WhatsApp numbers</button>
+            <button id="btn-copy-csv" class="btn btn-line btn-sm" type="button">Copy CSV</button>
+          </div>
+        </div>
+        <div class="table-wrap" id="wl-table-wrap"></div>
+      </section>
+
+      <!-- TAB 2: REFERRALS & HALLS -->
+      <section id="pane-referrers" hidden>
+        <div class="split-grid">
+          <div class="card">
+            <div class="toolbar" style="margin-bottom:14px;">
+              <div>
+                <h2 style="font-size:28px;">Top Referrers</h2>
+                <p style="font-size:14px;color:var(--ink-soft);" id="ref-sub">Students ranked by invites. 3+ unlocks 1st month Seller Pass free.</p>
+              </div>
+              <button id="btn-winners-toggle" class="btn btn-line btn-sm" type="button">3+ Winners only</button>
+            </div>
+            <div id="ref-rank-list" class="rank-list"></div>
+          </div>
+
+          <div class="card">
+            <h2 style="font-size:28px;margin-bottom:6px;">Hostel Breakdown</h2>
+            <p style="font-size:14px;color:var(--ink-soft);margin-bottom:18px;">Live signup share across OAU halls and hostels.</p>
+            <div id="hall-bars-wrap"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: REVENUE -->
+      <section id="pane-revenue" hidden>
+        <div class="split-grid">
+          <div class="card">
+            <h2 style="font-size:28px;margin-bottom:14px;">Revenue Breakdown</h2>
+            <div class="stats-grid" id="rev-mini-grid" style="margin-bottom:0;"></div>
+          </div>
+          <div class="card">
+            <h2 style="font-size:28px;margin-bottom:10px;">Recent Platform Ledger</h2>
+            <div id="rev-ledger"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: DISPUTES -->
+      <section id="pane-disputes" hidden>
+        <div id="disputes-wrap"></div>
+      </section>
+    </div>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    const fmtNaira = (n) => "₦" + Number(n || 0).toLocaleString("en-NG");
+    const fmtDate = (ts) => ts ? new Date(Number(ts) * 1000).toLocaleString("en-NG", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
+
+    const state = {
+      meta: null,
+      user: null,
+      waitlist: [],
+      summary: {},
+      revenue: null,
+      disputes: [],
+      tab: "waitlist",
+      search: "",
+      hall: "all",
+      role: "all",
+      winnersOnly: false,
+    };
+
+    let toastTimer;
+    function showToast(msg) {
+      const el = $("toast");
+      el.textContent = msg;
+      el.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.hidden = true; }, 2800);
+    }
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, {
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+        ...opts,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+      return data;
+    }
+
+    function waLink(phone, name, refs) {
+      const digits = String(phone || "").replace(/\D/g, "");
+      const intl = digits.startsWith("0") ? "234" + digits.slice(1) : digits;
+      const msg = Number(refs) >= 3
+        ? `Hi ${name}! Congrats from QuadDrop OAU — you referred ${refs} friends and unlocked your 1st Month Seller Pass (₦1,000) FREE!`
+        : `Hi ${name}! Thanks for joining the QuadDrop OAU waitlist — we'll notify you as soon as campus launch opens.`;
+      return `https://wa.me/${intl}?text=${encodeURIComponent(msg)}`;
+    }
+
+    function getFilteredWaitlist() {
+      const q = state.search.trim().toLowerCase();
+      return state.waitlist.filter((w) => {
+        if (state.hall !== "all" && w.hall !== state.hall) return false;
+        if (state.role === "sellers" && w.role !== "seller" && w.role !== "both") return false;
+        if (state.role === "buyer" && w.role !== "buyer") return false;
+        if (q) {
+          const hay = `${w.full_name} ${w.email} ${w.whatsapp} ${w.hall} ${w.referral_code}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function renderStatusPills() {
+      const isPg = (state.revenue?.database_engine || state.summary?.database_engine) === "postgresql";
+      const isProd = Boolean(state.meta?.production_mode);
+      const isWlOnly = Boolean(state.meta?.waitlist_only);
+      const pills = [];
+      if (state.user?.is_admin) {
+        pills.push(`<span class="adm-pill ${isPg ? "ok" : "warn"}">${isPg ? "🟢 Permanent Cloud Postgres" : "⚠️ Temporary SQLite"}</span>`);
+      }
+      pills.push(`<span class="adm-pill">${isProd ? "🔒 Production Mode" : "🧪 Demo/Dev Mode"}</span>`);
+      pills.push(`<span class="adm-pill">${isWlOnly ? "⏳ Waitlist-Only Pre-Launch" : "🛍️ Marketplace Open"}</span>`);
+      $("status-pills").innerHTML = pills.join("");
+    }
+
+    function renderStats() {
+      const total = state.waitlist.length;
+      const sellers = state.waitlist.filter((w) => w.role === "seller" || w.role === "both").length;
+      const totalRefs = state.summary.total_referrals ?? state.waitlist.reduce((s, w) => s + Number(w.referral_count || 0), 0);
+      const winners = state.summary.winners_count ?? state.waitlist.filter((w) => Number(w.referral_count) >= 3).length;
+      const rev = state.revenue?.total_revenue_ngn || 0;
+      const openDisp = state.revenue?.open_disputes || 0;
+
+      $("stats-grid").innerHTML = `
+        <div class="stat-card">
+          <div class="stat-label">OAU Waitlist Leads</div>
+          <div class="stat-val">${total}</div>
+          <div class="stat-meta">${sellers} sellers · ${total - sellers} buyers</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Total Referrals</div>
+          <div class="stat-val">${totalRefs}</div>
+          <div class="stat-meta">Tracked via ?ref= links</div>
+        </div>
+        <div class="stat-card gold">
+          <div class="stat-label">Free Pass Winners (3+)</div>
+          <div class="stat-val">${winners}</div>
+          <div class="stat-meta">1st month ₦1,000 pass earned</div>
+        </div>
+        <div class="stat-card navy">
+          <div class="stat-label">Platform Revenue</div>
+          <div class="stat-val">${fmtNaira(rev)}</div>
+          <div class="stat-meta">${openDisp} open dispute${openDisp === 1 ? "" : "s"}</div>
+        </div>
+      `;
+
+      $("tab-btn-waitlist").textContent = `📋 Waitlist (${total})`;
+      $("tab-btn-referrers").textContent = `🏆 Referrals & Halls (${winners})`;
+      $("tab-btn-revenue").textContent = `₦ Revenue`;
+      $("tab-btn-disputes").textContent = `🚨 Disputes (${openDisp})`;
+    }
+
+    function populateHallFilter() {
+      const select = $("wl-hall-filter");
+      const current = state.hall;
+      const counts = {};
+      state.waitlist.forEach((w) => { counts[w.hall] = (counts[w.hall] || 0) + 1; });
+      const halls = Object.keys(counts).sort((a, b) => counts[b] - counts[a] || a.localeCompare(b));
+      select.innerHTML = `<option value="all">All hostels &amp; halls (${state.waitlist.length})</option>` +
+        halls.map((h) => `<option value="${esc(h)}">${esc(h)} (${counts[h]})</option>`).join("");
+      select.value = halls.includes(current) ? current : "all";
+    }
+
+    function renderWaitlistTable() {
+      const list = getFilteredWaitlist();
+      const wrap = $("wl-table-wrap");
+      if (!list.length) {
+        wrap.innerHTML = `<div class="empty-box">No waitlist signups match this filter yet.</div>`;
+        return;
+      }
+      wrap.innerHTML = `
+        <table class="adm-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Student</th>
+              <th>Hostel / Hall</th>
+              <th>Role</th>
+              <th>WhatsApp</th>
+              <th>Ref Code</th>
+              <th>Invites</th>
+              <th>Joined</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${list.map((w, i) => `
+              <tr>
+                <td><strong>${i + 1}</strong></td>
+                <td>
+                  <div class="student-name">${esc(w.full_name)}</div>
+                  <div class="student-email">${esc(w.email)}</div>
+                </td>
+                <td>${esc(w.hall)}</td>
+                <td><span class="tag ${w.role === "buyer" ? "" : "seller"}">${esc(w.role)}</span></td>
+                <td>
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <span class="mono" style="color:var(--ink);">${esc(w.whatsapp)}</span>
+                    <a class="wa-link" href="${waLink(w.whatsapp, w.full_name, w.referral_count)}" target="_blank" rel="noopener">WhatsApp ↗</a>
+                  </div>
+                </td>
+                <td>
+                  <div class="mono">${esc(w.referral_code)}</div>
+                  ${w.referred_by ? `<div style="font-size:11.5px;color:var(--ink-soft);">by ${esc(w.referred_by)}</div>` : ""}
+                </td>
+                <td>
+                  <strong>${Number(w.referral_count)}</strong>
+                  ${Number(w.referral_count) >= 3 ? ` <span class="tag free">🎁 Free Pass</span>` : ""}
+                </td>
+                <td style="font-size:13px;color:var(--ink-soft);white-space:nowrap;">${fmtDate(w.created_at)}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      `;
+    }
+
+    function renderReferrersAndHalls() {
+      const ranked = [...state.waitlist]
+        .sort((a, b) => (Number(b.referral_count) - Number(a.referral_count)) || (a.id - b.id))
+        .filter((w) => state.winnersOnly ? Number(w.referral_count) >= 3 : Number(w.referral_count) > 0);
+
+      $("btn-winners-toggle").className = `btn btn-sm ${state.winnersOnly ? "btn-cobalt" : "btn-line"}`;
+      $("btn-winners-toggle").textContent = state.winnersOnly ? "Showing 3+ Winners ✓" : "3+ Winners only";
+
+      const refEl = $("ref-rank-list");
+      if (!ranked.length) {
+        refEl.innerHTML = `<div class="empty-box">${state.winnersOnly ? "No student has reached 3+ referrals yet." : "No referrals tracked yet."}</div>`;
+      } else {
+        refEl.innerHTML = ranked.map((w, idx) => {
+          const medal = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`;
+          return `
+            <div class="rank-row ${idx < 3 ? "top" : ""}">
+              <div class="rank-num">${medal}</div>
+              <div class="rank-info">
+                <div class="student-name">${esc(w.full_name)} ${Number(w.referral_count) >= 3 ? `<span class="tag free">🎁 Free Pass</span>` : ""}</div>
+                <div class="student-email">${esc(w.hall)} · ${esc(w.email)} · ${esc(w.whatsapp)}</div>
+              </div>
+              <div class="rank-right">
+                <strong style="color:var(--navy);font-size:15px;">${w.referral_count} ${Number(w.referral_count) === 1 ? "invite" : "invites"}</strong>
+                <a class="wa-link" href="${waLink(w.whatsapp, w.full_name, w.referral_count)}" target="_blank" rel="noopener">DM Winner ↗</a>
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
+
+      const counts = {};
+      state.waitlist.forEach((w) => { counts[w.hall] = (counts[w.hall] || 0) + 1; });
+      const halls = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+      const hallWrap = $("hall-bars-wrap");
+      if (!halls.length) {
+        hallWrap.innerHTML = `<div class="empty-box">No hostel signups yet.</div>`;
+      } else {
+        const max = Math.max(1, halls[0][1]);
+        hallWrap.innerHTML = halls.map(([hall, cnt], idx) => `
+          <div class="hall-bar-row">
+            <div class="hall-bar-top">
+              <span>${idx === 0 ? "🥇 " : idx === 1 ? "🥈 " : idx === 2 ? "🥉 " : ""}${esc(hall)}</span>
+              <span>${cnt} (${Math.round((cnt / state.waitlist.length) * 100)}%)</span>
+            </div>
+            <div class="hall-bar-track">
+              <div class="hall-bar-fill ${idx === 0 ? "lead" : ""}" style="width:${Math.max(8, Math.round((cnt / max) * 100))}%"></div>
+            </div>
+          </div>
+        `).join("");
+      }
+    }
+
+    function renderRevenue() {
+      const r = state.revenue || {};
+      $("rev-mini-grid").innerHTML = `
+        <div class="stat-card gold">
+          <div class="stat-label">Seller Passes (₦1k/mo)</div>
+          <div class="stat-val">${fmtNaira(r.seller_pass_revenue_ngn || 0)}</div>
+          <div class="stat-meta">${r.active_sellers || 0} active seller(s)</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Buyer Fees (₦50/order)</div>
+          <div class="stat-val">${fmtNaira(r.buyer_fee_revenue_ngn || 0)}</div>
+          <div class="stat-meta">${r.paid_orders || 0} paid order(s)</div>
+        </div>
+      `;
+      const recent = r.recent || [];
+      $("rev-ledger").innerHTML = recent.length
+        ? recent.map((row) => `
+            <div class="ledger-row">
+              <div>
+                <div class="student-name">${esc(row.note)}</div>
+                <div class="student-email">${row.source_type === "seller_pass" ? "Monthly Seller Pass" : "Buyer Safe-Buy Fee"} · ${fmtDate(row.created_at)}</div>
+              </div>
+              <strong style="color:#15803d;font-size:16px;">+${fmtNaira(row.amount_ngn)}</strong>
+            </div>
+          `).join("")
+        : `<div class="empty-box">No revenue transactions recorded yet.</div>`;
+    }
+
+    function renderDisputes() {
+      const wrap = $("disputes-wrap");
+      if (!state.disputes.length) {
+        wrap.innerHTML = `<div class="card"><div class="empty-box">✅ Zero open disputes — all campus orders are clean.</div></div>`;
+        return;
+      }
+      wrap.innerHTML = state.disputes.map((d) => `
+        <div class="dispute-item">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <strong style="font-size:18px;color:var(--navy);">#${d.id} · ${esc(d.req_title)}</strong>
+            <span class="tag ${d.status === "open" ? "open" : "done"}">${esc(d.status.replace(/_/g, " "))}</span>
+          </div>
+          <div class="student-email" style="margin-top:4px;">
+            Opened by <strong>${esc(d.opened_by_name)}</strong> (${esc(d.reason)}) · Held: <strong>${fmtNaira(d.price_ngn + d.deposit_ngn + d.buyer_fee_ngn)}</strong>
+          </div>
+          <div class="dispute-quote">"${esc(d.details)}"</div>
+          ${
+            d.status === "open"
+              ? `<div style="display:flex;flex-wrap:wrap;gap:8px;">
+                   <button class="btn btn-cobalt btn-sm" data-resolve="${d.id}" data-act="refund" type="button">Refund Payer</button>
+                   <button class="btn btn-sm" data-resolve="${d.id}" data-act="release" type="button">Release to Seller</button>
+                   ${d.deposit_ngn > 0 ? `<button class="btn btn-tomato btn-sm" data-resolve="${d.id}" data-act="forfeit_deposit" type="button">Award Deposit to Lender</button>` : ""}
+                 </div>`
+              : `<div style="font-size:13.5px;color:#15803d;font-weight:700;">Resolved: ${esc(d.resolution_note)}</div>`
+          }
+        </div>
+      `).join("");
+
+      wrap.querySelectorAll("[data-resolve]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            await api(`/api/admin/disputes/${btn.dataset.resolve}/resolve`, {
+              method: "POST",
+              body: JSON.stringify({ action: btn.dataset.act, resolution_note: "Resolved by Founder Admin" }),
+            });
+            showToast("Dispute resolved & Naira settled!");
+            await loadAdminData();
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+      });
+    }
+
+    function setTab(tab) {
+      state.tab = tab;
+      document.querySelectorAll(".adm-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+      ["waitlist", "referrers", "revenue", "disputes"].forEach((t) => {
+        $("pane-" + t).hidden = t !== tab;
+      });
+    }
+
+    async function loadAdminData() {
+      const [rev, wl, disp] = await Promise.all([
+        api("/api/revenue"),
+        api("/api/waitlist/list"),
+        api("/api/admin/disputes"),
+      ]);
+      state.revenue = rev;
+      state.waitlist = wl.entries || [];
+      state.summary = wl.summary || {};
+      state.disputes = disp.disputes || [];
+
+      renderStatusPills();
+      renderStats();
+      populateHallFilter();
+      renderWaitlistTable();
+      renderReferrersAndHalls();
+      renderRevenue();
+      renderDisputes();
+    }
+
+    async function boot() {
+      try {
+        const [meta, me] = await Promise.all([api("/api/meta"), api("/api/auth/me")]);
+        state.meta = meta;
+        state.user = me.user;
+        renderStatusPills();
+
+        if (state.user?.is_admin) {
+          $("view-login").hidden = true;
+          $("view-dash").hidden = false;
+          $("btn-logout").hidden = false;
+          $("hero-actions").hidden = false;
+          await loadAdminData();
+        } else {
+          $("view-login").hidden = false;
+          $("view-dash").hidden = true;
+          $("btn-logout").hidden = true;
+          $("hero-actions").hidden = true;
+        }
+      } catch (err) {
+        showToast("Could not connect to server.");
+      }
+    }
+
+    $("login-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = $("login-error");
+      const btn = $("login-submit");
+      errEl.hidden = true;
+      btn.disabled = true;
+      btn.textContent = "Signing in…";
+      try {
+        const payload = Object.fromEntries(new FormData(e.target));
+        const res = await api("/api/auth/login", { method: "POST", body: JSON.stringify(payload) });
+        if (!res.user?.is_admin) {
+          await api("/api/auth/logout", { method: "POST" });
+          throw new Error("This portal is restricted to the Founder Admin account.");
+        }
+        state.user = res.user;
+        $("view-login").hidden = true;
+        $("view-dash").hidden = false;
+        $("btn-logout").hidden = false;
+        $("hero-actions").hidden = false;
+        await loadAdminData();
+        showToast("Welcome back, Founder!");
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.hidden = false;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Open Founder Dashboard";
+      }
+    });
+
+    $("btn-logout").addEventListener("click", async () => {
+      await api("/api/auth/logout", { method: "POST" }).catch(() => {});
+      state.user = null;
+      $("view-dash").hidden = true;
+      $("view-login").hidden = false;
+      $("btn-logout").hidden = true;
+      $("hero-actions").hidden = true;
+      $("adm-password").value = "";
+      renderStatusPills();
+      showToast("Signed out.");
+    });
+
+    $("btn-refresh").addEventListener("click", async () => {
+      try {
+        await loadAdminData();
+        showToast("Dashboard refreshed!");
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    document.querySelectorAll(".adm-tab").forEach((btn) => {
+      btn.addEventListener("click", () => setTab(btn.dataset.tab));
+    });
+
+    $("wl-search").addEventListener("input", (e) => {
+      state.search = e.target.value;
+      renderWaitlistTable();
+    });
+    $("wl-hall-filter").addEventListener("change", (e) => {
+      state.hall = e.target.value;
+      renderWaitlistTable();
+    });
+    $("wl-role-filter").addEventListener("change", (e) => {
+      state.role = e.target.value;
+      renderWaitlistTable();
+    });
+    $("btn-winners-toggle").addEventListener("click", () => {
+      state.winnersOnly = !state.winnersOnly;
+      renderReferrersAndHalls();
+    });
+
+    $("btn-copy-wa").addEventListener("click", async () => {
+      const nums = getFilteredWaitlist().map((w) => w.whatsapp).filter(Boolean);
+      if (!nums.length) return showToast("No WhatsApp numbers in current filter.");
+      await navigator.clipboard?.writeText(nums.join("\n")).catch(() => {});
+      showToast(`Copied ${nums.length} WhatsApp number${nums.length === 1 ? "" : "s"}!`);
+    });
+
+    $("btn-copy-csv").addEventListener("click", async () => {
+      const list = getFilteredWaitlist();
+      const header = "Name,Email,WhatsApp,Hall,Role,ReferralCode,ReferredBy,Referrals,FreePass";
+      const rows = list.map((w) =>
+        [w.full_name, w.email, w.whatsapp, w.hall, w.role, w.referral_code, w.referred_by, w.referral_count, Number(w.referral_count) >= 3 ? "YES" : "NO"]
+          .map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`)
+          .join(",")
+      );
+      await navigator.clipboard?.writeText([header, ...rows].join("\n")).catch(() => {});
+      showToast(`Copied ${list.length} leads as CSV!`);
+    });
+
+    boot();
+  </script>
+</body>
+</html>

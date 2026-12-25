@@ -2,7 +2,7 @@
   "rewrites": [
     { "source": "/waitlist", "destination": "/index.html" },
     { "source": "/app", "destination": "/index.html" },
-    { "source": "/admin", "destination": "/app.html" },
+    { "source": "/admin", "destination": "/admin.html" },
     { "source": "/safety", "destination": "/safety.html" },
     { "source": "/terms", "destination": "/safety.html" },
     { "source": "/api/(.*)", "destination": "/api/index.py" }

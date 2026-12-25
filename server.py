@@ -255,7 +255,7 @@ class QuadDropHandler(BaseHTTPRequestHandler):
         if clean_path in ("", "waitlist"):
             file_path = PUBLIC_DIR / "index.html"
         elif clean_path == "admin":
-            file_path = PUBLIC_DIR / "app.html"
+            file_path = PUBLIC_DIR / "admin.html"
         elif db.WAITLIST_ONLY and clean_path in ("app", "app.html"):
             file_path = PUBLIC_DIR / "index.html"
         elif clean_path in ("safety", "terms"):
