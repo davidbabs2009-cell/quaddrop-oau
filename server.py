@@ -416,7 +416,7 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     FROM waitlist
                     GROUP BY hall
                     ORDER BY count DESC, hall ASC
-                    LIMIT 8
+                    LIMIT 15
                     """
                 ).fetchall()
                 top_refs = conn.execute(
