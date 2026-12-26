@@ -18,10 +18,12 @@
   <meta property="og:image:alt" content="Two OAU students meeting. One checks a kettle before paying for it." />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" href="/img/mark.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/landing.css" />
   <script src="/motion.js" defer></script>
+  <script src="/install.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -50,6 +52,7 @@
           <p>QuadDrop is a marketplace for OAU students. Your money is held until you've met the seller on campus and checked the item yourself.</p>
           <div class="hero-actions">
             <a href="#waitlist" class="btn btn-lg magnet">Join the waitlist</a>
+            <button type="button" class="btn btn-lg btn-line" data-qd-install>Install app</button>
             <a href="#launch-video" class="btn btn-lg btn-line">Watch the video</a>
           </div>
         </div>
@@ -267,6 +270,8 @@
         <ul>
           <li><a href="#waitlist">Join the waitlist</a></li>
           <li><a href="/leaderboard">Live Top-10 leaderboard</a></li>
+          <li><a href="#launch-video">Watch the launch video</a></li>
+          <li><a href="#" data-qd-install>Install Android app</a></li>
           <li><a href="/safety">Meetup rules and terms</a></li>
           <li><a href="/quaddrop-oau-flier.jpg" download="QuadDrop-OAU-Flier.jpg">Group flier</a></li>
           <li><a href="/quaddrop-oau-status.jpg" download="QuadDrop-OAU-WhatsApp-Status.jpg">WhatsApp Status flier</a></li>

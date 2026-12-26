@@ -1,24 +1,68 @@
 {
-  "name": "QuadDrop OAU — See it before you pay for it",
+  "id": "/?source=pwa",
+  "name": "QuadDrop OAU — Campus Marketplace",
   "short_name": "QuadDrop OAU",
-  "description": "A campus marketplace for OAU students. Buy, sell, and borrow safely — inspect first before paying in Naira (₦).",
-  "start_url": "/",
+  "description": "Buy, sell, and borrow safely with OAU students. See it before you pay for it in Naira (₦).",
+  "start_url": "/?source=pwa",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#eaf0fe",
+  "display_override": ["standalone", "minimal-ui"],
+  "background_color": "#1f45c4",
   "theme_color": "#1f45c4",
   "orientation": "portrait-primary",
+  "categories": ["shopping", "lifestyle", "education"],
   "icons": [
     {
-      "src": "/img/mark.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
       "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/quaddrop-oau-status.jpg",
+      "sizes": "1080x1920",
+      "type": "image/jpeg",
+      "form_factor": "narrow",
+      "label": "QuadDrop OAU — See it before you pay for it"
+    },
+    {
+      "src": "/img/share.jpg",
+      "sizes": "1200x630",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "Buy and sell safely with OAU students"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Join OAU Waitlist",
+      "short_name": "Waitlist",
+      "url": "/waitlist"
+    },
+    {
+      "name": "Top-10 Leaderboard",
+      "short_name": "Leaderboard",
+      "url": "/leaderboard"
     }
   ]
 }
