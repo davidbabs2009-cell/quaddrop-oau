@@ -318,9 +318,9 @@
             <div class="toolbar" style="margin-bottom:14px;">
               <div>
                 <h2 style="font-size:28px;">Top Referrers</h2>
-                <p style="font-size:14px;color:var(--ink-soft);" id="ref-sub">Students ranked by invites. 3+ unlocks 1st month Seller Pass free.</p>
+                <p style="font-size:14px;color:var(--ink-soft);" id="ref-sub">Month 1 is free for everyone. Top 10 referrers earn Month 2 free too (60 days total).</p>
               </div>
-              <button id="btn-winners-toggle" class="btn btn-line btn-sm" type="button">3+ Winners only</button>
+              <button id="btn-winners-toggle" class="btn btn-line btn-sm" type="button">Top 10 Winners only</button>
             </div>
             <div id="ref-rank-list" class="rank-list"></div>
           </div>
@@ -333,16 +333,40 @@
         </div>
       </section>
 
-      <!-- TAB 3: REVENUE -->
+      <!-- TAB 3: REVENUE & FOUNDER WITHDRAWAL -->
       <section id="pane-revenue" hidden>
         <div class="split-grid">
           <div class="card">
-            <h2 style="font-size:28px;margin-bottom:14px;">Revenue Breakdown</h2>
-            <div class="stats-grid" id="rev-mini-grid" style="margin-bottom:0;"></div>
+            <h2 style="font-size:28px;margin-bottom:14px;">Revenue &amp; Founder Withdrawal</h2>
+            <div class="stats-grid" id="rev-mini-grid" style="margin-bottom:20px;"></div>
+            <form id="adm-withdraw-form" style="border-top:2px solid var(--rule);padding-top:18px;">
+              <h3 style="margin-bottom:6px;color:var(--navy);">Withdraw Platform Earnings (₦)</h3>
+              <p style="font-size:13.5px;color:var(--ink-soft);margin-bottom:14px;">Record and deduct a founder payout from your available QuadDrop OAU revenue balance.</p>
+              <div id="wd-error" class="adm-err" hidden></div>
+              <div class="adm-field">
+                <label for="wd-amount">Amount to withdraw (₦)</label>
+                <input id="wd-amount" class="adm-input" name="amount_ngn" type="number" min="500" step="100" required placeholder="e.g. 10000" />
+              </div>
+              <div class="adm-field">
+                <label for="wd-bank">Destination Bank / Account</label>
+                <input id="wd-bank" class="adm-input" name="bank_label" required placeholder="e.g. OPay — 8012345678 — David" />
+              </div>
+              <div class="adm-field">
+                <label for="wd-note">Note (optional)</label>
+                <input id="wd-note" class="adm-input" name="note" placeholder="e.g. Week 1 founder settlement" />
+              </div>
+              <button id="wd-submit" class="btn btn-lg" type="submit" style="width:100%;">Withdraw Platform Revenue</button>
+            </form>
           </div>
-          <div class="card">
-            <h2 style="font-size:28px;margin-bottom:10px;">Recent Platform Ledger</h2>
-            <div id="rev-ledger"></div>
+          <div style="display:flex;flex-direction:column;gap:20px;">
+            <div class="card">
+              <h2 style="font-size:26px;margin-bottom:10px;">Founder Withdrawals</h2>
+              <div id="wd-history"></div>
+            </div>
+            <div class="card">
+              <h2 style="font-size:26px;margin-bottom:10px;">Recent Platform Ledger</h2>
+              <div id="rev-ledger"></div>
+            </div>
           </div>
         </div>
       </section>
@@ -396,12 +420,12 @@
       return data;
     }
 
-    function waLink(phone, name, refs) {
+    function waLink(phone, name, refs, isTop10 = false) {
       const digits = String(phone || "").replace(/\D/g, "");
       const intl = digits.startsWith("0") ? "234" + digits.slice(1) : digits;
-      const msg = Number(refs) >= 3
-        ? `Hi ${name}! Congrats from QuadDrop OAU — you referred ${refs} friends and unlocked your 1st Month Seller Pass (₦1,000) FREE!`
-        : `Hi ${name}! Thanks for joining the QuadDrop OAU waitlist — we'll notify you as soon as campus launch opens.`;
+      const msg = isTop10
+        ? `Hi ${name}! Congrats from QuadDrop OAU — you're in our Top 10 referrers (${refs} invites) and unlocked an EXTRA free month of Seller Pass (2 months free total)!`
+        : `Hi ${name}! Thanks for joining the QuadDrop OAU waitlist — Month 1 of selling is free for everyone and we'll notify you on launch day!`;
       return `https://wa.me/${intl}?text=${encodeURIComponent(msg)}`;
     }
 
@@ -436,8 +460,9 @@
       const total = state.waitlist.length;
       const sellers = state.waitlist.filter((w) => w.role === "seller" || w.role === "both").length;
       const totalRefs = state.summary.total_referrals ?? state.waitlist.reduce((s, w) => s + Number(w.referral_count || 0), 0);
-      const winners = state.summary.winners_count ?? state.waitlist.filter((w) => Number(w.referral_count) >= 3).length;
-      const rev = state.revenue?.total_revenue_ngn || 0;
+      const winners = state.summary.winners_count ?? Math.min(10, state.waitlist.filter((w) => Number(w.referral_count) > 0).length);
+      const rev = state.revenue?.available_revenue_ngn ?? state.revenue?.total_revenue_ngn ?? 0;
+      const totalRev = state.revenue?.total_revenue_ngn || 0;
       const openDisp = state.revenue?.open_disputes || 0;
 
       $("stats-grid").innerHTML = `
@@ -452,14 +477,14 @@
           <div class="stat-meta">Tracked via ?ref= links</div>
         </div>
         <div class="stat-card gold">
-          <div class="stat-label">Free Pass Winners (3+)</div>
-          <div class="stat-val">${winners}</div>
-          <div class="stat-meta">1st month ₦1,000 pass earned</div>
+          <div class="stat-label">Top 10 Extra Month</div>
+          <div class="stat-val">${winners} / 10</div>
+          <div class="stat-meta">Earn Month 2 free (60 days)</div>
         </div>
         <div class="stat-card navy">
-          <div class="stat-label">Platform Revenue</div>
+          <div class="stat-label">Available Revenue</div>
           <div class="stat-val">${fmtNaira(rev)}</div>
-          <div class="stat-meta">${openDisp} open dispute${openDisp === 1 ? "" : "s"}</div>
+          <div class="stat-meta">Total earned: ${fmtNaira(totalRev)} · ${openDisp} open dispute${openDisp === 1 ? "" : "s"}</div>
         </div>
       `;
 
@@ -523,7 +548,7 @@
                 </td>
                 <td>
                   <strong>${Number(w.referral_count)}</strong>
-                  ${Number(w.referral_count) >= 3 ? ` <span class="tag free">🎁 Free Pass</span>` : ""}
+                  ${Number(w.referral_count) > 0 && state.waitlist.filter((x) => Number(x.referral_count) > Number(w.referral_count) || (Number(x.referral_count) === Number(w.referral_count) && x.id < w.id)).length < 10 ? ` <span class="tag free">🎁 Top 10</span>` : ""}
                 </td>
                 <td style="font-size:13px;color:var(--ink-soft);white-space:nowrap;">${fmtDate(w.created_at)}</td>
               </tr>
@@ -534,29 +559,31 @@
     }
 
     function renderReferrersAndHalls() {
-      const ranked = [...state.waitlist]
+      const allRanked = [...state.waitlist]
         .sort((a, b) => (Number(b.referral_count) - Number(a.referral_count)) || (a.id - b.id))
-        .filter((w) => state.winnersOnly ? Number(w.referral_count) >= 3 : Number(w.referral_count) > 0);
+        .filter((w) => Number(w.referral_count) > 0);
+      const ranked = state.winnersOnly ? allRanked.slice(0, 10) : allRanked;
 
       $("btn-winners-toggle").className = `btn btn-sm ${state.winnersOnly ? "btn-cobalt" : "btn-line"}`;
-      $("btn-winners-toggle").textContent = state.winnersOnly ? "Showing 3+ Winners ✓" : "3+ Winners only";
+      $("btn-winners-toggle").textContent = state.winnersOnly ? "Showing Top 10 ✓" : "Top 10 Winners only";
 
       const refEl = $("ref-rank-list");
       if (!ranked.length) {
-        refEl.innerHTML = `<div class="empty-box">${state.winnersOnly ? "No student has reached 3+ referrals yet." : "No referrals tracked yet."}</div>`;
+        refEl.innerHTML = `<div class="empty-box">No referrals tracked yet.</div>`;
       } else {
         refEl.innerHTML = ranked.map((w, idx) => {
           const medal = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`;
+          const isTop10 = idx < 10;
           return `
             <div class="rank-row ${idx < 3 ? "top" : ""}">
               <div class="rank-num">${medal}</div>
               <div class="rank-info">
-                <div class="student-name">${esc(w.full_name)} ${Number(w.referral_count) >= 3 ? `<span class="tag free">🎁 Free Pass</span>` : ""}</div>
+                <div class="student-name">${esc(w.full_name)} ${isTop10 ? `<span class="tag free">🎁 Top 10 · +1 Mo Free</span>` : ""}</div>
                 <div class="student-email">${esc(w.hall)} · ${esc(w.email)} · ${esc(w.whatsapp)}</div>
               </div>
               <div class="rank-right">
                 <strong style="color:var(--navy);font-size:15px;">${w.referral_count} ${Number(w.referral_count) === 1 ? "invite" : "invites"}</strong>
-                <a class="wa-link" href="${waLink(w.whatsapp, w.full_name, w.referral_count)}" target="_blank" rel="noopener">DM Winner ↗</a>
+                <a class="wa-link" href="${waLink(w.whatsapp, w.full_name, w.referral_count, isTop10)}" target="_blank" rel="noopener">DM Winner ↗</a>
               </div>
             </div>
           `;
@@ -588,17 +615,35 @@
     function renderRevenue() {
       const r = state.revenue || {};
       $("rev-mini-grid").innerHTML = `
+        <div class="stat-card navy">
+          <div class="stat-label">Available to Withdraw</div>
+          <div class="stat-val">${fmtNaira(r.available_revenue_ngn ?? r.total_revenue_ngn ?? 0)}</div>
+          <div class="stat-meta">Withdrawn: ${fmtNaira(r.total_withdrawn_ngn || 0)}</div>
+        </div>
         <div class="stat-card gold">
           <div class="stat-label">Seller Passes (₦1k/mo)</div>
           <div class="stat-val">${fmtNaira(r.seller_pass_revenue_ngn || 0)}</div>
           <div class="stat-meta">${r.active_sellers || 0} active seller(s)</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">Buyer Fees (₦50/order)</div>
+          <div class="stat-label">Buyer Safe-Buy Fees</div>
           <div class="stat-val">${fmtNaira(r.buyer_fee_revenue_ngn || 0)}</div>
           <div class="stat-meta">${r.paid_orders || 0} paid order(s)</div>
         </div>
       `;
+      const wds = r.withdrawals || [];
+      $("wd-history").innerHTML = wds.length
+        ? wds.map((w) => `
+            <div class="ledger-row">
+              <div>
+                <div class="student-name">${esc(w.bank_label)} <span class="tag done">${esc(w.status)}</span></div>
+                <div class="student-email">${esc(w.reference)} · ${esc(w.note)} · ${fmtDate(w.created_at)}</div>
+              </div>
+              <strong style="color:var(--tomato-text);font-size:16px;">-${fmtNaira(w.amount_ngn)}</strong>
+            </div>
+          `).join("")
+        : `<div class="empty-box">No founder withdrawals yet.</div>`;
+
       const recent = r.recent || [];
       $("rev-ledger").innerHTML = recent.length
         ? recent.map((row) => `
@@ -798,6 +843,29 @@
       );
       await navigator.clipboard?.writeText([header, ...rows].join("\n")).catch(() => {});
       showToast(`Copied ${list.length} leads as CSV!`);
+    });
+
+    $("adm-withdraw-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = $("wd-error");
+      const btn = $("wd-submit");
+      errEl.hidden = true;
+      btn.disabled = true;
+      btn.textContent = "Processing withdrawal…";
+      try {
+        const fd = Object.fromEntries(new FormData(e.target));
+        fd.amount_ngn = Number(fd.amount_ngn);
+        await api("/api/admin/withdraw", { method: "POST", body: JSON.stringify(fd) });
+        e.target.reset();
+        await loadAdminData();
+        showToast("Founder withdrawal recorded!");
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.hidden = false;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Withdraw Platform Revenue";
+      }
     });
 
     boot();

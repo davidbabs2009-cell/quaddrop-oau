@@ -69,7 +69,7 @@
           <ol class="steps">
             <li><div><h3>Pay QuadDrop, not the seller</h3><p>We hold your money while the seller holds the item for you.</p></div></li>
             <li><div><h3>Meet on campus and check it</h3><p>Pick somewhere public, like SUB, the Awo gate or BOOC. Turn it on, try it on, count the pages.</p></div></li>
-            <li><div><h3>Confirm, and the seller gets paid</h3><p>If it's right, confirm the meetup code. If it isn't, cancel and everything comes back to you, including the ₦50 fee.</p></div></li>
+            <li><div><h3>Confirm, and the seller gets paid</h3><p>If it's right, confirm the meetup code. If it isn't, cancel and your money comes straight back to you.</p></div></li>
           </ol>
         </div>
 
@@ -77,13 +77,13 @@
           <p class="demo-intro">Try it. You're at the Awo gate and the seller has just handed you this.</p>
           <div class="demo-item">
             <img src="/img/powerbank.svg" alt="" width="267" height="281" loading="lazy" />
-            <div><h3>Oraimo power bank, 20,000mAh</h3><span>₦16,500 + ₦50 Safe Buy</span></div>
+            <div><h3>Oraimo power bank, 20,000mAh</h3><span>₦16,500 · Safe Buy</span></div>
           </div>
           <div class="track" aria-hidden="true">
             <div class="coin">₦</div>
             <ol><li>You</li><li>Held</li><li>Seller</li></ol>
           </div>
-          <p class="demo-status" id="demo-status" role="status">₦16,550 is being held. The seller can't touch it yet.</p>
+          <p class="demo-status" id="demo-status" role="status">₦16,500 is being held. The seller can't touch it yet.</p>
           <div class="demo-actions" id="demo-choose">
             <button type="button" class="btn hold" id="demo-hold">Hold to confirm<span class="fill" aria-hidden="true">Hold to confirm</span></button>
             <button type="button" class="btn btn-line" id="demo-cancel">It's not right</button>
@@ -150,8 +150,8 @@
         <div class="weave" aria-hidden="true"></div>
       </div>
       <div class="costs-in">
-        <div class="cost"><h2>Sellers pay, per month</h2><strong>₦<span data-count="1000">1,000</span></strong><p>List as many items as you like. QuadDrop takes nothing from your sales.</p></div>
-        <div class="cost"><h2>Buyers pay, per order</h2><strong>₦<span data-count="50">50</span></strong><p>This covers Safe Buy. You get it back if the order is cancelled before you confirm.</p></div>
+        <div class="cost"><h2>First month of selling</h2><strong>FREE</strong><p>Then ₦1,000/month. List as many items as you like — QuadDrop takes zero commission from your sales.</p></div>
+        <div class="cost"><h2>Top 10 waitlist referrers</h2><strong>+1 mo</strong><p>The 10 students with the most waitlist invites get a second month of selling completely free (2 months free).</p></div>
       </div>
     </section>
 
@@ -159,7 +159,7 @@
       <div class="wrap join-in">
         <div>
           <h2>Join the waitlist</h2>
-          <p class="lede">We'll message you on WhatsApp when QuadDrop opens. Invite three OAU friends and your first month of selling is free.</p>
+          <p class="lede">We'll message you on WhatsApp when QuadDrop opens. Month 1 of selling is free for everyone — and the Top 10 referrers get an extra month free.</p>
 
           <form id="waitlist-form" class="form">
             <p id="wl-ref-banner" class="note" hidden></p>
@@ -204,7 +204,7 @@
 
           <div id="wl-success" class="done" tabindex="-1" hidden>
             <h3 id="wl-spot-num"></h3>
-            <p id="wl-spot-text">Send your link to three OAU friends. Once they join, your first month of selling is free.</p>
+            <p id="wl-spot-text">Month 1 of selling is free for everyone. Send your link to OAU friends — the Top 10 referrers on the leaderboard get an extra month free!</p>
             <div class="share">
               <input id="wl-share-input" readonly aria-label="Your invite link" />
               <button id="wl-copy-btn" class="btn btn-cobalt" type="button">Copy link</button>
@@ -228,7 +228,7 @@
             <button type="button" role="tab" id="tab-refs" aria-controls="pane-refs" aria-selected="false" tabindex="-1">Invites</button>
           </div>
           <div id="pane-halls" role="tabpanel" aria-labelledby="tab-halls"><p class="empty">No one has joined yet. Put your hall first.</p></div>
-          <div id="pane-refs" role="tabpanel" aria-labelledby="tab-refs" hidden><p class="empty">No invites yet. Join, then send your link to three friends.</p></div>
+          <div id="pane-refs" role="tabpanel" aria-labelledby="tab-refs" hidden><p class="empty">No invites yet. Join, then share your link to climb into the Top 10 for an extra free month.</p></div>
         </aside>
       </div>
     </section>
@@ -238,7 +238,7 @@
         <div>
           <h2>Questions</h2>
           <div class="qa">
-            <details name="qa"><summary>What if I check the item and don't want it?</summary><p>Cancel instead of confirming the meetup code. The full amount goes back to your QuadDrop wallet, including the ₦50 fee.</p></details>
+            <details name="qa"><summary>What if I check the item and don't want it?</summary><p>Cancel instead of confirming the meetup code. Your full amount goes straight back to your QuadDrop wallet.</p></details>
             <details name="qa"><summary>Who can use it?</summary><p>OAU students. Everyone signs up with a student email and a matric number, and you can see a seller's ratings and past sales before you meet.</p></details>
             <details name="qa"><summary>What if something goes wrong at the meetup?</summary><p>Report the order in the app. That freezes the money so neither side can move it, and an admin reads the chat and decides within 24 hours.</p></details>
             <details name="qa"><summary>Where should we meet?</summary><p>Somewhere public, in the daytime. SUB, the library entrance, your hall gate, BOOC steps. The <a href="/safety">meetup rules</a> list more.</p></details>
@@ -283,9 +283,9 @@
       const HOLD_MS = 1000;
       const demo = $("demo"), hold = $("demo-hold");
       const text = {
-        held: "₦16,550 is being held. The seller can't touch it yet.",
+        held: "₦16,500 is being held. The seller can't touch it yet.",
         paid: "The seller has ₦16,500 and the power bank is yours.",
-        refunded: "₦16,550 is back in your wallet. The seller keeps the power bank.",
+        refunded: "₦16,500 is back in your wallet. The seller keeps the power bank.",
       };
       let timer;
       const set = (state, focus) => {
@@ -313,7 +313,7 @@
     /* Referral links: /waitlist?ref=CODE */
     const incomingRef = (new URLSearchParams(location.search).get("ref") || "").trim().toUpperCase();
     if (incomingRef) {
-      $("wl-ref-banner").textContent = `You were invited with code ${incomingRef}. Joining counts towards your friend's free month.`;
+      $("wl-ref-banner").textContent = `You were invited with code ${incomingRef}. Joining helps your friend climb into the Top 10 for an extra free month.`;
       $("wl-ref-banner").hidden = false;
     }
     if (location.pathname === "/waitlist") $("waitlist").scrollIntoView({ behavior: "instant" });
@@ -346,7 +346,7 @@
         if (halls.length) $("pane-halls").innerHTML = `<ol class="rank">${halls.map((h, i) =>
           `<li style="--i:${i};--w:${Number(h.count) / Number(halls[0].count)}"><span class="n">${i + 1}</span><span>${esc(h.hall)}</span><span class="c">${Number(h.count)}</span></li>`).join("")}</ol>`;
         if (refs.length) $("pane-refs").innerHTML = `<ol class="rank">${refs.map((r, i) =>
-          `<li style="--i:${i}"><span class="n">${Number(r.rank)}</span><span>${esc(r.display_name)}<small>${esc(r.hall)}${r.free_pass_unlocked ? ", first month free" : ""}</small></span><span class="c">${plural(Number(r.referral_count), "invite", "invites")}</span></li>`).join("")}</ol>`;
+          `<li style="--i:${i}"><span class="n">${Number(r.rank)}</span><span>${esc(r.display_name)}<small>${esc(r.hall)}${r.extra_month_won ? ", Top 10 · extra month free" : ""}</small></span><span class="c">${plural(Number(r.referral_count), "invite", "invites")}</span></li>`).join("")}</ol>`;
       } catch (_) { /* the empty states already on the page still make sense */ }
     }
 
@@ -367,7 +367,7 @@
         const url = `${location.origin}/waitlist?ref=${encodeURIComponent(entry.referral_code)}`;
         const wa = `I just joined the QuadDrop waitlist. It's a marketplace for OAU students where you check the item before the seller gets paid. Join with my link and put ${entry.hall} ahead: ${url}`;
         $("wl-spot-num").textContent = already_joined ? `You're already in, at number ${position}.` : `You're number ${position} on the list.`;
-        if (already_joined && Number(entry.referral_count) > 0) $("wl-spot-text").textContent = `${plural(Number(entry.referral_count), "friend has", "friends have")} joined with your link. Three gets you a free first month of selling.`;
+        if (already_joined && Number(entry.referral_count) > 0) $("wl-spot-text").textContent = `${plural(Number(entry.referral_count), "friend has", "friends have")} joined with your link. Keep sharing to stay in the Top 10 for an extra free month!`;
         $("wl-share-input").value = url;
         $("wl-wa-share").href = `https://wa.me/?text=${encodeURIComponent(wa)}`;
         form.hidden = true;

@@ -25,11 +25,26 @@ else:
 SELLER_PASS_PRICE_NGN = 1000
 SELLER_PASS_DAYS = 30
 BUYER_FEE_NGN = 50
+TOP_REFERRER_SLOTS = 10
 
 PRODUCTION_MODE = os.environ.get("PRODUCTION_MODE", "false").strip().lower() in ("1", "true", "yes")
 WAITLIST_ONLY = os.environ.get("WAITLIST_ONLY", "false").strip().lower() in ("1", "true", "yes")
+FREE_LAUNCH_MONTH = os.environ.get("FREE_LAUNCH_MONTH", "true").strip().lower() in ("1", "true", "yes")
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "founder@student.oauife.edu.ng").strip().lower()
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "QuadDropFounder2026!")
+
+BACHS_API_KEY = os.environ.get("BACHS_API_KEY", "").strip()
+BACHS_WEBHOOK_SECRET = os.environ.get("BACHS_WEBHOOK_SECRET", "").strip()
+BACHS_PAYOUT_DESTINATION = os.environ.get("BACHS_PAYOUT_DESTINATION", "").strip()
+BACHS_ENV = os.environ.get("BACHS_ENV", "").strip().lower()
+BACHS_API_BASE = (
+    "https://sandbox-api.bachs.io"
+    if (BACHS_ENV == "sandbox" or BACHS_API_KEY.startswith("sk_sandbox_"))
+    else "https://api.bachs.io"
+)
+
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
+RESEND_FROM_EMAIL = os.environ.get("RESEND_FROM_EMAIL", "QuadDrop OAU <onboarding@resend.dev>").strip()
 
 NIGERIAN_UNIVERSITIES = [
     "Obafemi Awolowo University (OAU)",
@@ -359,6 +374,67 @@ PG_SCHEMA_STATEMENTS = [
     CREATE INDEX IF NOT EXISTS idx_rate_limits_lookup
     ON rate_limits (bucket, client_key, created_at)
     """,
+    """
+    CREATE TABLE IF NOT EXISTS payment_intents (
+        id SERIAL PRIMARY KEY,
+        reference TEXT NOT NULL UNIQUE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        amount_ngn INTEGER NOT NULL CHECK(amount_ngn > 0),
+        provider TEXT NOT NULL DEFAULT 'Bachs',
+        bachs_session_id TEXT NOT NULL DEFAULT '',
+        checkout_url TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'completed', 'failed', 'expired')),
+        created_at BIGINT NOT NULL,
+        completed_at BIGINT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS payout_requests (
+        id SERIAL PRIMARY KEY,
+        reference TEXT NOT NULL UNIQUE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        amount_ngn INTEGER NOT NULL CHECK(amount_ngn > 0),
+        bank_name TEXT NOT NULL,
+        account_number TEXT NOT NULL,
+        account_name TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'paid', 'rejected')),
+        bachs_payout_id TEXT NOT NULL DEFAULT '',
+        admin_note TEXT NOT NULL DEFAULT '',
+        created_at BIGINT NOT NULL,
+        processed_at BIGINT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS admin_withdrawals (
+        id SERIAL PRIMARY KEY,
+        reference TEXT NOT NULL UNIQUE,
+        admin_id INTEGER NOT NULL REFERENCES users(id),
+        amount_ngn INTEGER NOT NULL CHECK(amount_ngn > 0),
+        destination TEXT NOT NULL DEFAULT '',
+        bank_label TEXT NOT NULL,
+        bachs_payout_id TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'completed' CHECK(status IN ('pending', 'completed', 'failed')),
+        note TEXT NOT NULL DEFAULT '',
+        created_at BIGINT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS email_otps (
+        id SERIAL PRIMARY KEY,
+        email TEXT NOT NULL,
+        purpose TEXT NOT NULL CHECK(purpose IN ('verify_email', 'reset_password')),
+        code_hash TEXT NOT NULL,
+        expires_at BIGINT NOT NULL,
+        used INTEGER NOT NULL DEFAULT 0,
+        created_at BIGINT NOT NULL
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_email_otps_lookup
+    ON email_otps (email, purpose, created_at)
+    """,
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS free_promo_claimed INTEGER NOT NULL DEFAULT 0",
 ]
 
 
@@ -553,8 +629,69 @@ def init_db():
             );
             CREATE INDEX IF NOT EXISTS idx_rate_limits_lookup
             ON rate_limits (bucket, client_key, created_at);
+
+            CREATE TABLE IF NOT EXISTS payment_intents (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                reference TEXT NOT NULL UNIQUE,
+                user_id INTEGER NOT NULL,
+                amount_ngn INTEGER NOT NULL CHECK(amount_ngn > 0),
+                provider TEXT NOT NULL DEFAULT 'Bachs',
+                bachs_session_id TEXT NOT NULL DEFAULT '',
+                checkout_url TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'completed', 'failed', 'expired')),
+                created_at INTEGER NOT NULL,
+                completed_at INTEGER,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS payout_requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                reference TEXT NOT NULL UNIQUE,
+                user_id INTEGER NOT NULL,
+                amount_ngn INTEGER NOT NULL CHECK(amount_ngn > 0),
+                bank_name TEXT NOT NULL,
+                account_number TEXT NOT NULL,
+                account_name TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'paid', 'rejected')),
+                bachs_payout_id TEXT NOT NULL DEFAULT '',
+                admin_note TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                processed_at INTEGER,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS admin_withdrawals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                reference TEXT NOT NULL UNIQUE,
+                admin_id INTEGER NOT NULL,
+                amount_ngn INTEGER NOT NULL CHECK(amount_ngn > 0),
+                destination TEXT NOT NULL DEFAULT '',
+                bank_label TEXT NOT NULL,
+                bachs_payout_id TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'completed' CHECK(status IN ('pending', 'completed', 'failed')),
+                note TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                FOREIGN KEY (admin_id) REFERENCES users(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS email_otps (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL,
+                purpose TEXT NOT NULL CHECK(purpose IN ('verify_email', 'reset_password')),
+                code_hash TEXT NOT NULL,
+                expires_at INTEGER NOT NULL,
+                used INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_email_otps_lookup
+            ON email_otps (email, purpose, created_at);
             """
             )
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+            if "email_verified" not in cols:
+                conn.execute("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0")
+            if "free_promo_claimed" not in cols:
+                conn.execute("ALTER TABLE users ADD COLUMN free_promo_claimed INTEGER NOT NULL DEFAULT 0")
 
         ensure_founder_admin(conn)
 
@@ -1077,6 +1214,7 @@ def serialize_user(row: sqlite3.Row) -> dict:
     pass_active = pass_until > ts
     days_left = max(0, int((pass_until - ts + 86399) // 86400)) if pass_active else 0
 
+    keys = row.keys() if hasattr(row, "keys") else ()
     return {
         "id": row["id"],
         "full_name": row["full_name"],
@@ -1099,6 +1237,8 @@ def serialize_user(row: sqlite3.Row) -> dict:
         "completed_favors": row["completed_favors"],
         "completed_rentals": row["completed_rentals"],
         "verified_edu": bool(row["verified_edu"]),
+        "email_verified": bool(row["email_verified"]) if "email_verified" in keys else False,
+        "free_promo_claimed": bool(row["free_promo_claimed"]) if "free_promo_claimed" in keys else False,
     }
 
 

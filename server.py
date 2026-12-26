@@ -6,6 +6,8 @@ import mimetypes
 import os
 import re
 import secrets
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -95,6 +97,94 @@ def clear_rate_hits(conn, bucket: str, client_key: str):
         "DELETE FROM rate_limits WHERE bucket = ? AND client_key = ?",
         (bucket, client_key),
     )
+
+
+def hash_otp(code: str) -> str:
+    return hashlib.sha256(code.strip().encode("utf-8")).hexdigest()
+
+
+def generate_otp() -> str:
+    return f"{secrets.randbelow(900000) + 100000}"
+
+
+def send_resend_email(to_email: str, subject: str, html_body: str) -> bool:
+    if not db.RESEND_API_KEY:
+        return False
+    payload = json.dumps(
+        {
+            "from": db.RESEND_FROM_EMAIL,
+            "to": [to_email],
+            "subject": subject,
+            "html": html_body,
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {db.RESEND_API_KEY}",
+            "Content-Type": "application/json",
+            "User-Agent": "QuadDrop-OAU/1.0",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return 200 <= resp.status < 300
+    except Exception as e:
+        print(f"[QuadDrop Resend WARN] Failed to send email to {to_email}: {e}")
+        return False
+
+
+def is_top_10_waitlist_referrer(conn, email: str) -> bool:
+    target = canonical_email(email)
+    top_rows = conn.execute(
+        """
+        SELECT email FROM waitlist
+        WHERE referral_count > 0
+        ORDER BY referral_count DESC, id ASC
+        LIMIT 10
+        """
+    ).fetchall()
+    return any(canonical_email(r["email"]) == target for r in top_rows)
+
+
+def create_and_send_otp(conn, email: str, purpose: str, full_name: str = "OAU Student") -> tuple[str, bool]:
+    ts = db.now_ts()
+    conn.execute(
+        "UPDATE email_otps SET used = 1 WHERE email = ? AND purpose = ? AND used = 0",
+        (email, purpose),
+    )
+    code = generate_otp()
+    conn.execute(
+        """
+        INSERT INTO email_otps (email, purpose, code_hash, expires_at, used, created_at)
+        VALUES (?, ?, ?, ?, 0, ?)
+        """,
+        (email, purpose, hash_otp(code), ts + 600, ts),
+    )
+    if purpose == "verify_email":
+        subj = f"{code} is your QuadDrop OAU verification code"
+        html = (
+            f"<div style='font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px;'>"
+            f"<h2 style='color:#1f45c4;'>Verify your QuadDrop OAU email</h2>"
+            f"<p>Hi {full_name}, enter this 6-digit code in the app to verify your OAU student account:</p>"
+            f"<div style='font-size:32px;font-weight:900;letter-spacing:6px;padding:16px;background:#eaf0fe;color:#12246b;border-radius:10px;text-align:center;'>{code}</div>"
+            f"<p style='color:#46527e;font-size:13px;margin-top:16px;'>This code expires in 10 minutes. Never share it with anyone.</p>"
+            f"</div>"
+        )
+    else:
+        subj = f"{code} — Reset your QuadDrop OAU password"
+        html = (
+            f"<div style='font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px;'>"
+            f"<h2 style='color:#1f45c4;'>Reset your QuadDrop OAU password</h2>"
+            f"<p>Hi {full_name}, use this 6-digit code to set a new password:</p>"
+            f"<div style='font-size:32px;font-weight:900;letter-spacing:6px;padding:16px;background:#fff3c4;color:#12246b;border-radius:10px;text-align:center;'>{code}</div>"
+            f"<p style='color:#46527e;font-size:13px;margin-top:16px;'>Expires in 10 minutes. If you didn't request this, you can safely ignore this email.</p>"
+            f"</div>"
+        )
+    sent = send_resend_email(email, subj, html)
+    return code, sent
 
 
 class APIError(Exception):
@@ -380,6 +470,9 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     "symbol": "₦",
                     "production_mode": db.PRODUCTION_MODE,
                     "waitlist_only": db.WAITLIST_ONLY,
+                    "free_launch_month": db.FREE_LAUNCH_MONTH,
+                    "top_referrer_slots": db.TOP_REFERRER_SLOTS,
+                    "email_otp_enabled": bool(db.RESEND_API_KEY),
                     "pricing": {
                         "seller_pass_ngn": db.SELLER_PASS_PRICE_NGN,
                         "seller_pass_days": db.SELLER_PASS_DAYS,
@@ -434,7 +527,8 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     "display_name": format_public_name(r["full_name"]),
                     "hall": r["hall"],
                     "referral_count": int(r["referral_count"]),
-                    "free_pass_unlocked": int(r["referral_count"]) >= 3,
+                    "extra_month_won": (i + 1) <= db.TOP_REFERRER_SLOTS,
+                    "free_pass_unlocked": (i + 1) <= db.TOP_REFERRER_SLOTS,
                 }
                 for i, r in enumerate(top_refs)
             ]
@@ -443,7 +537,9 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                 {
                     "total_count": total,
                     "sellers_count": sellers,
-                    "unlocked_free_pass_count": unlocked,
+                    "unlocked_free_pass_count": min(len(ref_board), db.TOP_REFERRER_SLOTS),
+                    "top_referrer_slots": db.TOP_REFERRER_SLOTS,
+                    "free_launch_month": db.FREE_LAUNCH_MONTH,
                     "hall_leaderboard": [dict(h) for h in halls],
                     "referral_leaderboard": ref_board,
                 },
@@ -462,8 +558,8 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                 rows = conn.execute(
                     f"SELECT * FROM waitlist ORDER BY {order_sql} LIMIT 5000"
                 ).fetchall()
-                winners_count = conn.execute(
-                    "SELECT COUNT(*) AS c FROM waitlist WHERE referral_count >= 3"
+                top10_count = conn.execute(
+                    "SELECT COUNT(*) AS c FROM (SELECT id FROM waitlist WHERE referral_count > 0 ORDER BY referral_count DESC, id ASC LIMIT 10) t"
                 ).fetchone()["c"]
                 total_refs = conn.execute(
                     "SELECT COALESCE(SUM(referral_count), 0) AS s FROM waitlist"
@@ -474,10 +570,11 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     "entries": [dict(r) for r in rows],
                     "summary": {
                         "total_count": len(rows),
-                        "winners_count": winners_count,
+                        "winners_count": top10_count,
                         "total_referrals": total_refs,
                         "database_engine": db.DATABASE_ENGINE,
                         "production_mode": db.PRODUCTION_MODE,
+                        "free_launch_month": db.FREE_LAUNCH_MONTH,
                     },
                 },
             )
@@ -501,7 +598,7 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     "ReferralCode",
                     "ReferredBy",
                     "ReferralCount",
-                    "FreeSellerPassEarned",
+                    "Top10ExtraFreeMonth",
                     "JoinedUTC",
                 ]
             )
@@ -520,7 +617,7 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                         safe_csv_cell(r["referral_code"]),
                         safe_csv_cell(r["referred_by"]),
                         r["referral_count"],
-                        "YES" if int(r["referral_count"]) >= 3 else "NO",
+                        "YES" if (idx <= db.TOP_REFERRER_SLOTS and int(r["referral_count"]) > 0) else "NO",
                         joined,
                     ]
                 )
@@ -560,6 +657,18 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                 open_disputes = conn.execute(
                     "SELECT COUNT(*) AS c FROM disputes WHERE status = 'open'"
                 ).fetchone()["c"]
+                total_withdrawn = conn.execute(
+                    "SELECT COALESCE(SUM(amount_ngn), 0) AS s FROM admin_withdrawals WHERE status != 'failed'"
+                ).fetchone()["s"]
+                withdrawals = conn.execute(
+                    """
+                    SELECT aw.*, u.full_name AS admin_name
+                    FROM admin_withdrawals aw
+                    JOIN users u ON u.id = aw.admin_id
+                    ORDER BY aw.created_at DESC, aw.id DESC
+                    LIMIT 30
+                    """
+                ).fetchall()
                 recent = conn.execute(
                     """
                     SELECT pr.*, u.full_name AS student_name
@@ -569,10 +678,13 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     LIMIT 30
                     """
                 ).fetchall()
+            available_rev = max(0, int(total_rev) - int(total_withdrawn))
             return self.send_json(
                 200,
                 {
                     "total_revenue_ngn": total_rev,
+                    "total_withdrawn_ngn": total_withdrawn,
+                    "available_revenue_ngn": available_rev,
                     "seller_pass_revenue_ngn": pass_rev,
                     "buyer_fee_revenue_ngn": buyer_rev,
                     "active_sellers": active_sellers,
@@ -580,6 +692,8 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     "open_disputes": open_disputes,
                     "database_engine": db.DATABASE_ENGINE,
                     "production_mode": db.PRODUCTION_MODE,
+                    "free_launch_month": db.FREE_LAUNCH_MONTH,
+                    "withdrawals": [dict(w) for w in withdrawals],
                     "recent": [dict(r) for r in recent],
                 },
             )
@@ -770,7 +884,7 @@ class QuadDropHandler(BaseHTTPRequestHandler):
         client_ip = self.get_client_ip()
 
         if db.WAITLIST_ONLY and not (
-            path in ("/api/waitlist", "/api/auth/login", "/api/auth/logout")
+            path in ("/api/waitlist", "/api/auth/login", "/api/auth/logout", "/api/auth/forgot-password", "/api/auth/reset-password")
             or path.startswith("/api/admin/")
         ):
             raise APIError(
@@ -884,9 +998,23 @@ class QuadDropHandler(BaseHTTPRequestHandler):
             starter_bal = 0 if db.PRODUCTION_MODE else 25000
 
             with db.get_conn() as conn:
+                if not check_rate_limit(conn, "signup_ip", client_ip, max_hits=6, window_secs=3600):
+                    raise APIError(429, "Too many signup attempts. Please try again later.")
                 exists = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
                 if exists:
                     raise APIError(409, "An account with this campus email already exists.")
+                record_rate_hit(conn, "signup_ip", client_ip)
+
+                # Free Launch Month: everyone gets 30 days free; Top 10 waitlist referrers get +30 extra days (60 days total!)
+                top10_bonus = is_top_10_waitlist_referrer(conn, email)
+                free_days = 0
+                if db.FREE_LAUNCH_MONTH:
+                    free_days += db.SELLER_PASS_DAYS
+                if top10_bonus:
+                    free_days += db.SELLER_PASS_DAYS
+                pass_until = ts + free_days * 86400 if free_days > 0 else 0
+                promo_claimed = 1 if db.FREE_LAUNCH_MONTH else 0
+
                 cur = conn.execute(
                     """
                     INSERT INTO users (
@@ -894,8 +1022,8 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                         matric_no, hostel_zone, avatar_initials, avatar_color,
                         wallet_balance_ngn, held_balance_ngn, seller_pass_until, is_admin,
                         rating_sum, rating_count, completed_sales, completed_favors,
-                        completed_rentals, verified_edu, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 5.0, 1, 0, 0, 0, 1, ?)
+                        completed_rentals, verified_edu, email_verified, free_promo_claimed, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, 5.0, 1, 0, 0, 0, 1, 0, ?, ?)
                     """,
                     (
                         full_name,
@@ -909,6 +1037,8 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                         db.make_initials(full_name),
                         color,
                         starter_bal,
+                        pass_until,
+                        promo_claimed,
                         ts,
                     ),
                 )
@@ -921,10 +1051,31 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                         """,
                         (uid, starter_bal, ts),
                     )
+                if free_days > 0:
+                    promo_note = (
+                        f"Launch Month Free + Top 10 Referrer Bonus ({free_days} Days Seller Pass — ₦0)"
+                        if (db.FREE_LAUNCH_MONTH and top10_bonus)
+                        else f"Free Launch Month Seller Pass ({free_days} Days — ₦0)"
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+                        VALUES (?, NULL, 'seller_pass', 0, ?, 'QuadDrop Launch Promo', ?)
+                        """,
+                        (uid, promo_note, ts),
+                    )
+                _, otp_sent = create_and_send_otp(conn, email, "verify_email", full_name)
                 token = create_session(conn, uid)
                 user = conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
             return self.send_json(
-                201, {"user": db.serialize_user(user)}, self.cookie_header(token)
+                201,
+                {
+                    "user": db.serialize_user(user),
+                    "free_days_awarded": free_days,
+                    "top10_bonus_awarded": top10_bonus,
+                    "otp_sent": otp_sent,
+                },
+                self.cookie_header(token),
             )
 
         if path == "/api/auth/login":
@@ -973,16 +1124,186 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     conn.execute("DELETE FROM sessions WHERE token = ? OR token = ?", (token_hash, token))
             return self.send_json(200, {"ok": True}, self.cookie_header(None))
 
+        if path == "/api/auth/request-otp":
+            with db.get_conn() as conn:
+                user = self.get_current_user(conn, required=True)
+                if user["email_verified"]:
+                    return self.send_json(200, {"ok": True, "already_verified": True})
+                if not check_rate_limit(conn, "otp_req", f"{client_ip}:{user['email']}", max_hits=4, window_secs=900):
+                    raise APIError(429, "Too many verification codes requested. Wait 15 minutes.")
+                record_rate_hit(conn, "otp_req", f"{client_ip}:{user['email']}")
+                code, sent = create_and_send_otp(conn, user["email"], "verify_email", user["full_name"])
+            resp = {"ok": True, "sent": sent}
+            if not db.PRODUCTION_MODE and not sent:
+                resp["dev_code"] = code
+            return self.send_json(200, resp)
+
+        if path == "/api/auth/verify-email":
+            code = str(body.get("code", "")).strip()
+            if not re.fullmatch(r"\d{6}", code):
+                raise APIError(400, "Enter the 6-digit verification code sent to your email.")
+            ts = db.now_ts()
+            with db.get_conn() as conn:
+                user = self.get_current_user(conn, required=True)
+                otp_row = conn.execute(
+                    """
+                    SELECT id, code_hash FROM email_otps
+                    WHERE email = ? AND purpose = 'verify_email' AND used = 0 AND expires_at >= ?
+                    ORDER BY id DESC LIMIT 1
+                    """,
+                    (user["email"], ts),
+                ).fetchone()
+                if not otp_row or not secrets.compare_digest(otp_row["code_hash"], hash_otp(code)):
+                    raise APIError(400, "Invalid or expired 6-digit code.")
+                conn.execute("UPDATE email_otps SET used = 1 WHERE id = ?", (otp_row["id"],))
+                conn.execute("UPDATE users SET email_verified = 1 WHERE id = ?", (user["id"],))
+                fresh = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+            return self.send_json(200, {"ok": True, "user": db.serialize_user(fresh)})
+
+        if path == "/api/auth/forgot-password":
+            email = str(body.get("email", "")).strip().lower()[:120]
+            if "@" not in email:
+                raise APIError(400, "Enter your registered email address.")
+            dev_code = None
+            with db.get_conn() as conn:
+                if not check_rate_limit(conn, "pw_reset_ip", client_ip, max_hits=5, window_secs=900):
+                    raise APIError(429, "Too many password reset requests. Try again in 15 minutes.")
+                record_rate_hit(conn, "pw_reset_ip", client_ip)
+                user = conn.execute("SELECT id, full_name, email FROM users WHERE email = ?", (email,)).fetchone()
+                if user:
+                    code, sent = create_and_send_otp(conn, user["email"], "reset_password", user["full_name"])
+                    if not db.PRODUCTION_MODE and not sent:
+                        dev_code = code
+            resp = {"ok": True, "message": "If an account exists for that email, a 6-digit reset code has been sent."}
+            if dev_code:
+                resp["dev_code"] = dev_code
+            return self.send_json(200, resp)
+
+        if path == "/api/auth/reset-password":
+            email = str(body.get("email", "")).strip().lower()[:120]
+            code = str(body.get("code", "")).strip()
+            new_password = str(body.get("new_password", ""))[:128]
+            if not re.fullmatch(r"\d{6}", code):
+                raise APIError(400, "Enter the 6-digit reset code from your email.")
+            if len(new_password) < 8:
+                raise APIError(400, "New password must be at least 8 characters.")
+            ts = db.now_ts()
+            with db.get_conn() as conn:
+                if not check_rate_limit(conn, "pw_reset_try", f"{client_ip}:{email}", max_hits=6, window_secs=900):
+                    raise APIError(429, "Too many attempts. Wait 15 minutes.")
+                otp_row = conn.execute(
+                    """
+                    SELECT id, code_hash FROM email_otps
+                    WHERE email = ? AND purpose = 'reset_password' AND used = 0 AND expires_at >= ?
+                    ORDER BY id DESC LIMIT 1
+                    """,
+                    (email, ts),
+                ).fetchone()
+                if not otp_row or not secrets.compare_digest(otp_row["code_hash"], hash_otp(code)):
+                    record_rate_hit(conn, "pw_reset_try", f"{client_ip}:{email}")
+                    bad_code = True
+                else:
+                    bad_code = False
+                    user = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+                    if user:
+                        pw_hash, salt = db.hash_password(new_password)
+                        conn.execute(
+                            "UPDATE users SET password_hash = ?, salt = ? WHERE id = ?",
+                            (pw_hash, salt, user["id"]),
+                        )
+                        conn.execute("DELETE FROM sessions WHERE user_id = ?", (user["id"],))
+                    conn.execute("UPDATE email_otps SET used = 1 WHERE id = ?", (otp_row["id"],))
+            if bad_code:
+                raise APIError(400, "Invalid or expired reset code.")
+            return self.send_json(200, {"ok": True, "message": "Password updated! You can now sign in with your new password."})
+
+        if path == "/api/admin/withdraw":
+            try:
+                amount = int(body.get("amount_ngn", 0))
+            except (TypeError, ValueError):
+                raise APIError(400, "Enter a valid whole Naira amount.")
+            bank_label = str(body.get("bank_label", "")).strip()[:140]
+            note = str(body.get("note", "")).strip()[:240]
+            if amount < 500:
+                raise APIError(400, "Minimum founder withdrawal is ₦500.")
+            if len(bank_label) < 3:
+                raise APIError(400, "Enter the destination bank & account number (e.g. OPay 8012345678).")
+            ts = db.now_ts()
+            with db.get_conn() as conn:
+                admin = self.require_admin(conn)
+                total_rev = conn.execute(
+                    "SELECT COALESCE(SUM(amount_ngn), 0) AS s FROM platform_revenue"
+                ).fetchone()["s"]
+                total_withdrawn = conn.execute(
+                    "SELECT COALESCE(SUM(amount_ngn), 0) AS s FROM admin_withdrawals WHERE status != 'failed'"
+                ).fetchone()["s"]
+                available = max(0, int(total_rev) - int(total_withdrawn))
+                if amount > available:
+                    raise APIError(
+                        400,
+                        f"Insufficient available platform revenue (Available: ₦{available:,}).",
+                    )
+                ref = f"QD-ADM-{secrets.token_hex(4).upper()}"
+                cur = conn.execute(
+                    """
+                    INSERT INTO admin_withdrawals (
+                        reference, admin_id, amount_ngn, destination, bank_label,
+                        bachs_payout_id, status, note, created_at
+                    ) VALUES (?, ?, ?, '', ?, '', 'completed', ?, ?)
+                    """,
+                    (ref, admin["id"], amount, bank_label, note or f"Founder withdrawal to {bank_label}", ts),
+                )
+                row = conn.execute("SELECT * FROM admin_withdrawals WHERE id = ?", (cur.lastrowid,)).fetchone()
+            return self.send_json(
+                201,
+                {
+                    "ok": True,
+                    "withdrawal": dict(row),
+                    "available_revenue_ngn": available - amount,
+                },
+            )
+
         if path == "/api/seller-pass/subscribe":
             with db.get_conn() as conn:
                 user = self.get_current_user(conn, required=True)
+                ts = db.now_ts()
+                keys = user.keys() if hasattr(user, "keys") else ()
+                already_claimed_free = bool(user["free_promo_claimed"]) if "free_promo_claimed" in keys else False
+                is_free_promo = db.FREE_LAUNCH_MONTH and not already_claimed_free
+
+                if is_free_promo:
+                    top10_bonus = is_top_10_waitlist_referrer(conn, user["email"])
+                    days_grant = db.SELLER_PASS_DAYS * (2 if top10_bonus else 1)
+                    current_until = int(user["seller_pass_until"] or 0)
+                    new_until = max(ts, current_until) + days_grant * 86400
+                    conn.execute(
+                        "UPDATE users SET seller_pass_until = ?, free_promo_claimed = 1 WHERE id = ?",
+                        (new_until, user["id"]),
+                    )
+                    note = (
+                        f"Free Launch Month + Top 10 Referrer Bonus ({days_grant} Days — ₦0)"
+                        if top10_bonus
+                        else f"Free Launch Month Seller Pass ({days_grant} Days — ₦0)"
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+                        VALUES (?, NULL, 'seller_pass', 0, ?, 'QuadDrop Launch Promo', ?)
+                        """,
+                        (user["id"], note, ts),
+                    )
+                    fresh = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+                    return self.send_json(
+                        200,
+                        {"user": db.serialize_user(fresh), "free_promo": True, "days_granted": days_grant},
+                    )
+
                 fee = db.SELLER_PASS_PRICE_NGN
                 if user["wallet_balance_ngn"] < fee:
                     raise APIError(
                         400,
                         f"You need ₦{fee:,} in your Naira Wallet to activate the Monthly Seller Pass. Top up in Wallet first!",
                     )
-                ts = db.now_ts()
                 current_until = int(user["seller_pass_until"] or 0)
                 new_until = max(ts, current_until) + db.SELLER_PASS_DAYS * 86400
 
@@ -1010,7 +1331,7 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     (user["id"], fee, f"Monthly Seller Pass — {user['full_name']}", ts),
                 )
                 fresh = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
-                return self.send_json(200, {"user": db.serialize_user(fresh)})
+                return self.send_json(200, {"user": db.serialize_user(fresh), "free_promo": False})
 
         if path == "/api/requests":
             with db.get_conn() as conn:

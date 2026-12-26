@@ -478,23 +478,26 @@ function renderMarketAndSideView(container) {
   const buildings = ["all", ...(state.meta?.buildings || [])];
   const marketCats = [{ id: "all", label: "All Items", icon: "🛍️" }, ...(state.meta?.market_categories || [])];
 
+  const freeLaunch = Boolean(state.meta?.free_launch_month);
   container.innerHTML = `
-    <div class="hero-banner">
+    <div class="hero-banner" style="background:url('/img/weave-texture.webp') 0 0/96px 96px, #1f45c4;">
       <div class="hero-top">
-        <span class="hero-eyebrow">${isMarket ? "OAU CAMPUS MARKETPLACE" : "CAMPUS SIDE PERKS · GREAT IFE"}</span>
+        <span class="hero-eyebrow">${isMarket ? (freeLaunch ? "🎉 LAUNCH MONTH · FREE SELLING" : "OAU CAMPUS MARKETPLACE") : "CAMPUS SIDE PERKS · GREAT IFE"}</span>
         <span class="live-pulse"><span class="pulse-dot"></span> ${state.requests.length} LIVE</span>
       </div>
       <h2 class="hero-title">${
         isMarket
-          ? "Buy & sell on OAU safely — inspect before you pay."
+          ? "See it before you pay for it."
           : state.filters.type === "rental"
             ? "Need something for 2 hours? Borrow from a classmate."
             : "Quick OAU favors — earn ₦ between classes."
       }</h2>
       <p class="hero-sub">${
         isMarket
-          ? "Verified OAU sellers (₦1,000/mo unlimited listings). Buyers pay just +₦50 for Safe Buy protection."
-          : "Power banks, calculators, New Buka runs & SUB printing — verified OAU students (+₦50 protection)."
+          ? freeLaunch
+            ? "First month of selling is FREE for all OAU students (₦0 Seller Pass, 0% commission)! Inspect first before paying."
+            : "Verified OAU sellers (₦1,000/mo unlimited listings, 0% commission). Inspect first before paying."
+          : "Power banks, calculators, New Buka runs & SUB printing — verified OAU students only."
       }</p>
       <div class="hero-actions">
         <button class="hero-btn-gold" id="hero-sell-btn" type="button">${isMarket ? "+ Sell an Item" : "+ Post Request"}</button>
@@ -877,6 +880,11 @@ function openAuthModal(defaultMode = "login") {
         <input class="input" name="password" type="password" required placeholder="Enter your password" />
       </div>
       <button class="btn btn-primary btn-block" type="submit">Sign In</button>
+      <div style="text-align:center;margin-top:10px;">
+        <button id="open-forgot-pw-btn" type="button" style="background:none;border:none;color:#1f45c4;font-weight:700;font-size:13px;cursor:pointer;text-decoration:underline;">
+          Forgot your password? Reset with 6-digit code
+        </button>
+      </div>
 
       ${
         demos.length
@@ -936,6 +944,8 @@ function openAuthModal(defaultMode = "login") {
   `);
 
   document.getElementById("close-modal-btn").addEventListener("click", closeModal);
+  const forgotBtn = document.getElementById("open-forgot-pw-btn");
+  if (forgotBtn) forgotBtn.addEventListener("click", () => openForgotPasswordModal());
   document.querySelectorAll("[data-auth-mode]").forEach((btn) => {
     btn.addEventListener("click", () => openAuthModal(btn.dataset.authMode));
   });
@@ -978,9 +988,15 @@ function openAuthModal(defaultMode = "login") {
         body: JSON.stringify(Object.fromEntries(fd)),
       });
       state.user = res.user;
-      toast("Welcome to QuadDrop OAU! ₦25,000 starter balance added.", "success");
+      const daysMsg = res.free_days_awarded
+        ? ` 🎉 ${res.free_days_awarded} days FREE Seller Pass activated!`
+        : "";
+      toast(`Welcome to QuadDrop OAU!${daysMsg}`, "success");
       closeModal();
       await refreshAll();
+      if (!res.user.email_verified && res.otp_sent) {
+        openVerifyEmailModal();
+      }
     } catch (err) {
       toast(err.message, "error");
     }
@@ -1753,24 +1769,125 @@ async function refreshAll() {
   renderCurrentTab();
 }
 
-/* Monthly Seller Pass Modal */
+/* Email OTP Verification Modal (via Resend) */
+function openVerifyEmailModal() {
+  if (!state.user) return openAuthModal("login");
+  openModal(`
+    <div class="modal-header">
+      <h2 class="modal-title">Verify Your OAU Email ✉️</h2>
+      <button class="icon-close" id="close-modal-btn" type="button">✕</button>
+    </div>
+    <p style="font-size:13.5px;color:#46527e;margin:0 0 14px;">
+      Enter the 6-digit verification code sent to <strong>${esc(state.user.email)}</strong>.
+    </p>
+    <form id="verify-otp-form">
+      <div class="field">
+        <label>6-Digit Verification Code</label>
+        <input class="input ui-money" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="123456" style="font-size:22px;letter-spacing:6px;text-align:center;" />
+      </div>
+      <button class="btn btn-primary btn-block" type="submit">Verify Email</button>
+    </form>
+    <button id="resend-otp-btn" class="btn btn-soft btn-block" type="button" style="margin-top:10px;">Resend 6-Digit Code</button>
+  `);
+  document.getElementById("close-modal-btn").addEventListener("click", closeModal);
+  document.getElementById("resend-otp-btn").addEventListener("click", async () => {
+    try {
+      const r = await api("/api/auth/request-otp", { method: "POST" });
+      toast(r.dev_code ? `Dev OTP: ${r.dev_code}` : "New 6-digit code sent to your email!", "success");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  });
+  document.getElementById("verify-otp-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const code = new FormData(e.target).get("code");
+    try {
+      const r = await api("/api/auth/verify-email", { method: "POST", body: JSON.stringify({ code }) });
+      state.user = r.user;
+      toast("OAU email verified! ✓", "success");
+      closeModal();
+      await refreshAll();
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  });
+}
+
+/* Forgot Password & Reset Modal (via Resend OTP) */
+function openForgotPasswordModal(prefillEmail = "") {
+  openModal(`
+    <div class="modal-header">
+      <h2 class="modal-title">Reset Password 🔑</h2>
+      <button class="icon-close" id="close-modal-btn" type="button">✕</button>
+    </div>
+    <form id="forgot-step1" class="${prefillEmail ? "hidden" : ""}">
+      <p style="font-size:13.5px;color:#46527e;margin:0 0 14px;">Enter your registered email and we'll send a 6-digit password reset code.</p>
+      <div class="field">
+        <label>Registered Email</label>
+        <input class="input" name="email" type="email" required value="${esc(prefillEmail)}" placeholder="name@student.oauife.edu.ng" />
+      </div>
+      <button class="btn btn-primary btn-block" type="submit">Send 6-Digit Reset Code</button>
+    </form>
+    <form id="forgot-step2" class="${prefillEmail ? "" : "hidden"}">
+      <p style="font-size:13.5px;color:#46527e;margin:0 0 14px;">Enter the 6-digit code sent to your email and choose a new password (min 8 characters).</p>
+      <input type="hidden" name="email" id="reset-email-hidden" value="${esc(prefillEmail)}" />
+      <div class="field">
+        <label>6-Digit Code</label>
+        <input class="input ui-money" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="123456" style="font-size:20px;letter-spacing:5px;text-align:center;" />
+      </div>
+      <div class="field">
+        <label>New Password (8+ chars)</label>
+        <input class="input" name="new_password" type="password" minlength="8" required placeholder="Create strong new password" />
+      </div>
+      <button class="btn btn-primary btn-block" type="submit">Update Password</button>
+    </form>
+  `);
+  document.getElementById("close-modal-btn").addEventListener("click", closeModal);
+  document.getElementById("forgot-step1").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const email = String(new FormData(e.target).get("email") || "").trim();
+    try {
+      const r = await api("/api/auth/forgot-password", { method: "POST", body: JSON.stringify({ email }) });
+      document.getElementById("reset-email-hidden").value = email;
+      document.getElementById("forgot-step1").classList.add("hidden");
+      document.getElementById("forgot-step2").classList.remove("hidden");
+      toast(r.dev_code ? `Dev Reset Code: ${r.dev_code}` : "Check your email for the 6-digit code!", "success");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  });
+  document.getElementById("forgot-step2").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const payload = Object.fromEntries(new FormData(e.target));
+    try {
+      await api("/api/auth/reset-password", { method: "POST", body: JSON.stringify(payload) });
+      toast("Password updated! Sign in with your new password.", "success");
+      openAuthModal("login");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  });
+}
+
+/* Monthly Seller Pass Modal (Supports Free First Month Launch Promo!) */
 function openSellerPassModal() {
   if (!state.user) {
     openAuthModal("login");
     return;
   }
   const active = state.user.seller_pass_active;
+  const freePromo = Boolean(state.meta?.free_launch_month) && !state.user.free_promo_claimed;
   openModal(`
     <div class="modal-header">
-      <h2 class="modal-title">OAU Monthly Seller Pass ✨</h2>
+      <h2 class="modal-title">${freePromo ? "🎉 Free Launch Month Seller Pass" : "OAU Monthly Seller Pass ✨"}</h2>
       <button class="icon-close" id="close-modal-btn" type="button">✕</button>
     </div>
 
     <div class="wallet-card" style="margin-bottom:14px;">
-      <div class="wallet-label">${active ? `ACTIVE · ${state.user.seller_pass_days_left} DAYS LEFT` : "UNLOCK UNLIMITED SELLING"}</div>
-      <div class="wallet-amount">₦1,000 <span style="font-size:15px;font-weight:600;opacity:0.85;">/ month</span></div>
+      <div class="wallet-label">${freePromo ? "LAUNCH PROMO · FIRST MONTH FREE" : active ? `ACTIVE · ${state.user.seller_pass_days_left} DAYS LEFT` : "UNLOCK UNLIMITED SELLING"}</div>
+      <div class="wallet-amount">${freePromo ? `₦0 <span style="font-size:15px;font-weight:600;opacity:0.85;">first month (then ₦1,000/mo)</span>` : `₦1,000 <span style="font-size:15px;font-weight:600;opacity:0.85;">/ month</span>`}</div>
       <div style="font-size:13px;color:#e2e8f0;display:flex;flex-direction:column;gap:6px;">
-        <span>✓ Unlimited marketplace items for 30 days</span>
+        <span>✓ Unlimited marketplace items for 30 days (Top 10 referrers get 60 days!)</span>
         <span>✓ 0% sales commission — keep 100% of every sale</span>
         <span>✓ Gold Verified OAU Seller badge on all your items</span>
         <span>✓ Instant Naira payouts once buyer confirms QR</span>
@@ -1779,11 +1896,11 @@ function openSellerPassModal() {
 
     <div class="safe-box">
       Your Wallet Balance: <strong class="ui-money">${formatNaira(state.user.wallet_balance_ngn)}</strong> ·
-      ${active ? "Renewing adds +30 extra days onto your current pass." : "Instant activation from your Naira wallet."}
+      ${freePromo ? "Claim your Free Launch Month Pass now for ₦0!" : active ? "Renewing adds +30 extra days onto your current pass." : "Instant activation from your Naira wallet."}
     </div>
 
     <button class="btn btn-primary btn-block" id="confirm-pass-btn" type="button">
-      ${active ? "Extend Seller Pass (+30 Days) · ₦1,000" : "Pay ₦1,000 & Unlock Selling Now"}
+      ${freePromo ? "Claim Free Launch Month Pass · ₦0" : active ? "Extend Seller Pass (+30 Days) · ₦1,000" : "Pay ₦1,000 & Unlock Selling Now"}
     </button>
   `);
 
@@ -1792,7 +1909,12 @@ function openSellerPassModal() {
     try {
       const res = await api("/api/seller-pass/subscribe", { method: "POST" });
       state.user = res.user;
-      toast("₦1,000 Monthly Seller Pass active! Start listing unlimited items.", "success");
+      toast(
+        res.free_promo
+          ? `🎉 ${res.days_granted || 30} days FREE Seller Pass activated!`
+          : "₦1,000 Monthly Seller Pass active! Start listing unlimited items.",
+        "success"
+      );
       closeModal();
       await refreshAll();
     } catch (err) {
