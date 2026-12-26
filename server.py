@@ -317,17 +317,23 @@ def send_resend_email(to_email: str, subject: str, html_body: str) -> bool:
         return False
 
 
-def is_top_10_waitlist_referrer(conn, email: str) -> bool:
-    target = canonical_email(email)
+def is_top_10_waitlist_referrer(conn, email: str, whatsapp: str = "") -> bool:
+    target_mail = canonical_email(email)
+    target_phone = normalize_ng_phone(whatsapp)
     top_rows = conn.execute(
         """
-        SELECT email FROM waitlist
+        SELECT email, whatsapp FROM waitlist
         WHERE referral_count > 0
         ORDER BY referral_count DESC, id ASC
         LIMIT 10
         """
     ).fetchall()
-    return any(canonical_email(r["email"]) == target for r in top_rows)
+    for r in top_rows:
+        if canonical_email(r["email"]) == target_mail:
+            return True
+        if target_phone and normalize_ng_phone(r["whatsapp"]) == target_phone:
+            return True
+    return False
 
 
 def create_and_send_otp(conn, email: str, purpose: str, full_name: str = "OAU Student") -> tuple[str, bool]:
@@ -490,7 +496,7 @@ class QuadDropHandler(BaseHTTPRequestHandler):
         token = self.get_session_token()
         if not token:
             if required:
-                raise APIError(401, "Please sign in with your OAU email.")
+                raise APIError(401, "Please sign in to continue.")
             return None
         token_hash = hash_session_token(token)
         row = conn.execute(
@@ -1278,24 +1284,28 @@ class QuadDropHandler(BaseHTTPRequestHandler):
             return self.send_json(201, {"already_joined": False, "entry": dict(entry), "position": pos})
 
         if path == "/api/auth/signup":
-            full_name = str(body.get("full_name", "")).strip()
-            email = str(body.get("email", "")).strip().lower()
-            password = str(body.get("password", ""))
-            university = str(body.get("university", db.NIGERIAN_UNIVERSITIES[0])).strip()
-            department = str(body.get("department", "")).strip()
-            matric_no = str(body.get("matric_no", "")).strip()
-            hostel_zone = str(body.get("hostel_zone", "Awolowo Hall (Awo)")).strip() or "Awolowo Hall (Awo)"
+            full_name = str(body.get("full_name", "")).strip()[:80]
+            email = str(body.get("email", "")).strip().lower()[:120]
+            password = str(body.get("password", ""))[:128]
+            university = str(body.get("university", db.NIGERIAN_UNIVERSITIES[0])).strip()[:80]
+            department = str(body.get("department", "")).strip()[:80]
+            matric_no = str(body.get("matric_no", "")).strip().upper()[:32]
+            hostel_zone = str(body.get("hostel_zone", "Awolowo Hall (Awo)")).strip()[:60] or "Awolowo Hall (Awo)"
+            raw_wa = str(body.get("whatsapp", "")).strip()[:20]
+            norm_wa = normalize_ng_phone(raw_wa) if raw_wa else ""
 
             if len(full_name) < 2:
                 raise APIError(400, "Enter your full name.")
-            if not db.is_valid_campus_email(email):
-                raise APIError(400, "Use your OAU student email ending in .edu.ng or .edu.")
+            if not db.is_valid_email(email):
+                raise APIError(400, "Enter a valid email address (Gmail or OAU student email).")
+            if raw_wa and (len(norm_wa) < 10 or len(norm_wa) > 15):
+                raise APIError(400, "Enter a valid Nigerian WhatsApp number (e.g. 08012345678).")
             if len(password) < 6:
                 raise APIError(400, "Password must be at least 6 characters.")
             if len(department) < 2:
                 raise APIError(400, "Enter your level & department (e.g. 300L Computer Science).")
             if len(matric_no) < 4:
-                raise APIError(400, "Enter your Matric Number.")
+                raise APIError(400, "Enter your OAU Matric or Reg Number.")
 
             palette = ["#1d4ed8", "#0f2152", "#d97706", "#153e90", "#0284c7"]
             color = secrets.choice(palette)
@@ -1308,11 +1318,11 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     raise APIError(429, "Too many signup attempts. Please try again later.")
                 exists = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
                 if exists:
-                    raise APIError(409, "An account with this campus email already exists.")
+                    raise APIError(409, "An account with this email already exists.")
                 record_rate_hit(conn, "signup_ip", client_ip)
 
                 # Free Launch Month: everyone gets 30 days free; Top 10 waitlist referrers get +30 extra days (60 days total!)
-                top10_bonus = is_top_10_waitlist_referrer(conn, email)
+                top10_bonus = is_top_10_waitlist_referrer(conn, email, norm_wa)
                 free_days = 0
                 if db.FREE_LAUNCH_MONTH:
                     free_days += db.SELLER_PASS_DAYS
@@ -1325,11 +1335,11 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     """
                     INSERT INTO users (
                         full_name, email, password_hash, salt, university, department,
-                        matric_no, hostel_zone, avatar_initials, avatar_color,
+                        matric_no, hostel_zone, whatsapp, avatar_initials, avatar_color,
                         wallet_balance_ngn, held_balance_ngn, seller_pass_until, is_admin,
                         rating_sum, rating_count, completed_sales, completed_favors,
                         completed_rentals, verified_edu, email_verified, free_promo_claimed, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, 5.0, 1, 0, 0, 0, 1, 0, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, 5.0, 1, 0, 0, 0, 1, 0, ?, ?)
                     """,
                     (
                         full_name,
@@ -1340,6 +1350,7 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                         department,
                         matric_no,
                         hostel_zone,
+                        norm_wa,
                         db.make_initials(full_name),
                         color,
                         starter_bal,
@@ -1402,7 +1413,7 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     token = create_session(conn, user["id"])
                     user_payload = db.serialize_user(user)
             if auth_failed:
-                raise APIError(401, "Invalid OAU email or password.")
+                raise APIError(401, "Invalid email or password.")
             return self.send_json(
                 200, {"user": user_payload}, self.cookie_header(token)
             )
@@ -1578,7 +1589,8 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                 is_free_promo = db.FREE_LAUNCH_MONTH and not already_claimed_free
 
                 if is_free_promo:
-                    top10_bonus = is_top_10_waitlist_referrer(conn, user["email"])
+                    user_wa = user["whatsapp"] if "whatsapp" in keys else ""
+                    top10_bonus = is_top_10_waitlist_referrer(conn, user["email"], user_wa)
                     days_grant = db.SELLER_PASS_DAYS * (2 if top10_bonus else 1)
                     current_until = int(user["seller_pass_until"] or 0)
                     new_until = max(ts, current_until) + days_grant * 86400

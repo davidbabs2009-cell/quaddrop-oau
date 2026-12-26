@@ -744,9 +744,9 @@ function renderProfileView(container) {
         <div style="font-size:40px;margin-bottom:6px;">🎓</div>
         <h2 style="margin:0 0 6px;color:#0b1530;">Great Ife Student Profile</h2>
         <p style="font-size:13px;color:#3b4b70;margin:0 0 14px;">
-          Sign in with your verified OAU student email to buy, sell, and chat safely on campus.
+          Sign in with your email &amp; OAU matric number to buy, sell, and chat safely on campus.
         </p>
-        <button class="btn btn-primary btn-block" id="profile-auth-btn" type="button">Sign In / Join with OAU Email</button>
+        <button class="btn btn-primary btn-block" id="profile-auth-btn" type="button">Sign In / Join QuadDrop OAU</button>
         <div style="margin-top:12px;">
           <a href="/safety" style="font-size:12.5px;font-weight:700;color:#153e90;text-decoration:none;">🛡️ Read OAU Safe Meetup Rules &amp; Terms</a>
         </div>
@@ -872,8 +872,8 @@ function openAuthModal(defaultMode = "login") {
 
     <form id="auth-form-login" class="${defaultMode === "login" ? "" : "hidden"}">
       <div class="field">
-        <label>OAU Student Email</label>
-        <input class="input" name="email" type="email" required placeholder="name@student.oauife.edu.ng" />
+        <label>Email Address</label>
+        <input class="input" name="email" type="email" required placeholder="yourname@gmail.com" />
       </div>
       <div class="field">
         <label>Password</label>
@@ -917,18 +917,44 @@ function openAuthModal(defaultMode = "login") {
         <label>Your Full Name</label>
         <input class="input" name="full_name" required placeholder="e.g. Adebayo Kolade" />
       </div>
-      <div class="field">
-        <label>OAU Email (@student.oauife.edu.ng)</label>
-        <input class="input" name="email" type="email" required placeholder="yourname@student.oauife.edu.ng" />
+      <div class="form-grid-2">
+        <div class="field">
+          <label>Email (Gmail or OAU)</label>
+          <input class="input" name="email" type="email" required placeholder="yourname@gmail.com" />
+        </div>
+        <div class="field">
+          <label>WhatsApp Number</label>
+          <input class="input" name="whatsapp" type="tel" required placeholder="0801 234 5678" />
+        </div>
       </div>
       <input type="hidden" name="university" value="Obafemi Awolowo University (OAU)" />
+      <div class="field">
+        <label>OAU Hall / Hostel</label>
+        <select class="select" name="hostel_zone">
+          <option value="Awolowo Hall (Awo)">Awolowo Hall (Awo)</option>
+          <option value="Moremi Hall">Moremi Hall</option>
+          <option value="Fajuyi Hall (Faj)">Fajuyi Hall (Faj)</option>
+          <option value="Angola Hall">Angola Hall</option>
+          <option value="Mozambique Hall (Moz)">Mozambique Hall (Moz)</option>
+          <option value="ETF Hall">ETF Hall</option>
+          <option value="Akintola Hall">Akintola Hall</option>
+          <option value="Alumni Hall">Alumni Hall</option>
+          <option value="Ojaja Hostel">Ojaja Hostel</option>
+          <option value="Oak House">Oak House</option>
+          <option value="Awo Varsity">Awo Varsity</option>
+          <option value="Saderin Hostel">Saderin Hostel</option>
+          <option value="Nice Care">Nice Care</option>
+          <option value="Agnes Hostel">Agnes Hostel</option>
+          <option value="Off-Campus / Town">Off-Campus / Town</option>
+        </select>
+      </div>
       <div class="form-grid-2">
         <div class="field">
           <label>Level &amp; Dept</label>
           <input class="input" name="department" required placeholder="300L Computer Science" />
         </div>
         <div class="field">
-          <label>Matric Number</label>
+          <label>Matric / Reg Number</label>
           <input class="input" name="matric_no" required placeholder="CSC/2022/048" />
         </div>
       </div>

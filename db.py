@@ -145,15 +145,19 @@ def make_initials(name: str) -> str:
     return (parts[0][0] + parts[-1][0]).upper()
 
 
+EMAIL_RE = re.compile(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
+
+
+def is_valid_email(email: str) -> bool:
+    email = (email or "").strip().lower()
+    if len(email) < 5 or len(email) > 120:
+        return False
+    return bool(EMAIL_RE.match(email))
+
+
 def is_valid_campus_email(email: str) -> bool:
-    email = email.strip().lower()
-    if "@" not in email or email.count("@") != 1:
-        return False
-    local, domain = email.split("@", 1)
-    if len(local) < 2 or "." not in domain:
-        return False
-    allowed_suffixes = ("oauife.edu.ng", ".edu.ng", ".edu")
-    return domain.endswith(allowed_suffixes)
+    """Any valid student or personal email (Gmail, Yahoo, OAU email, etc.) is accepted with OAU Matric No."""
+    return is_valid_email(email)
 
 
 def _translate_sql_for_pg(sql: str) -> tuple[str, bool]:
@@ -433,6 +437,7 @@ PG_SCHEMA_STATEMENTS = [
     """,
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS free_promo_claimed INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS whatsapp TEXT NOT NULL DEFAULT ''",
 ]
 
 
@@ -690,6 +695,8 @@ def init_db():
                 conn.execute("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0")
             if "free_promo_claimed" not in cols:
                 conn.execute("ALTER TABLE users ADD COLUMN free_promo_claimed INTEGER NOT NULL DEFAULT 0")
+            if "whatsapp" not in cols:
+                conn.execute("ALTER TABLE users ADD COLUMN whatsapp TEXT NOT NULL DEFAULT ''")
 
         ensure_founder_admin(conn)
 
@@ -1221,6 +1228,7 @@ def serialize_user(row: sqlite3.Row) -> dict:
         "department": row["department"],
         "matric_no": row["matric_no"],
         "hostel_zone": row["hostel_zone"],
+        "whatsapp": row["whatsapp"] if "whatsapp" in keys else "",
         "avatar_initials": row["avatar_initials"],
         "avatar_color": row["avatar_color"],
         "wallet_balance_ngn": row["wallet_balance_ngn"],
