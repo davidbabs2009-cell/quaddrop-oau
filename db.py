@@ -41,6 +41,9 @@ PAYSTACK_TEST_MODE = PAYSTACK_SECRET_KEY.startswith("sk_test_")
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
 RESEND_FROM_EMAIL = os.environ.get("RESEND_FROM_EMAIL", "QuadDrop OAU <onboarding@resend.dev>").strip()
 
+BLOB_READ_WRITE_TOKEN = os.environ.get("BLOB_READ_WRITE_TOKEN", "").strip()
+BLOB_ENABLED = bool(BLOB_READ_WRITE_TOKEN)
+
 NIGERIAN_UNIVERSITIES = [
     "Obafemi Awolowo University (OAU)",
 ]

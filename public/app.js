@@ -1003,27 +1003,49 @@ function openAuthModal(defaultMode = "login") {
   });
 }
 
-/* Compress uploaded image cleanly on client canvas so SQLite stays super snappy */
+/* Compress uploaded photo cleanly on client canvas (1080px JPEG) before Vercel Blob upload */
 function compressImageFile(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
-        const maxW = 720;
-        const scale = Math.min(1, maxW / img.width);
+        const maxSide = 1080;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
         const canvas = document.createElement("canvas");
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL("image/jpeg", 0.78));
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.84));
       };
-      img.onerror = () => reject(new Error("Could not read image."));
+      img.onerror = () => reject(new Error("Could not read image. Pick a JPG, PNG, or WebP photo."));
       img.src = reader.result;
     };
     reader.onerror = () => reject(new Error("Could not load file."));
     reader.readAsDataURL(file);
   });
+}
+
+function openPhotoLightbox(url, title) {
+  const existing = document.getElementById("qd-photo-lightbox");
+  if (existing) existing.remove();
+  const overlay = document.createElement("div");
+  overlay.id = "qd-photo-lightbox";
+  overlay.className = "photo-lightbox";
+  overlay.innerHTML = `
+    <button type="button" class="photo-lightbox-close" aria-label="Close photo">✕</button>
+    <img src="${esc(url)}" alt="${esc(title || "Item photo")}" />
+    ${title ? `<div class="photo-lightbox-caption">${esc(title)}</div>` : ""}
+  `;
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay || e.target.classList.contains("photo-lightbox-close")) {
+      overlay.remove();
+    }
+  });
+  document.body.appendChild(overlay);
 }
 
 /* Sell / Post Modal (Marketplace First + Borrows & Favors Tabs) */
@@ -1073,10 +1095,17 @@ function openPostModal(defaultType = "market") {
       <input type="hidden" name="type" value="${esc(defaultType)}" />
 
       <div class="field" id="photo-field">
-        <label>Add Product Photo (Optional)</label>
-        <div class="photo-upload-box">
+        <label>Real Item Photo <span style="color:#46527e;font-weight:500;">(Snap from phone camera — sells 3× faster)</span></label>
+        <div class="photo-upload-box" id="photo-upload-box">
           <img id="photo-preview" class="photo-thumb hidden" alt="Preview" />
-          <input id="photo-input" type="file" accept="image/*" style="font-size:12px;width:100%;" />
+          <div class="photo-upload-meta">
+            <label for="photo-input" class="btn btn-sm btn-soft" id="photo-pick-label" style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+              📷 Snap / Pick Photo
+            </label>
+            <input id="photo-input" type="file" accept="image/jpeg,image/png,image/webp,image/*" style="display:none;" />
+            <span id="photo-status" class="photo-status-text">JPG, PNG, or WebP · Fast campus upload</span>
+          </div>
+          <button id="photo-clear-btn" type="button" class="photo-clear-btn hidden" aria-label="Remove photo">✕</button>
         </div>
       </div>
 
@@ -1157,16 +1186,55 @@ function openPostModal(defaultType = "market") {
   const catSelect = document.getElementById("post-cat-select");
   const tplWrap = document.getElementById("tpl-wrap");
 
-  document.getElementById("photo-input").addEventListener("change", async (e) => {
+  let photoUploading = false;
+  const photoInput = document.getElementById("photo-input");
+  const photoPreview = document.getElementById("photo-preview");
+  const photoStatus = document.getElementById("photo-status");
+  const photoClearBtn = document.getElementById("photo-clear-btn");
+  const photoPickLabel = document.getElementById("photo-pick-label");
+
+  photoClearBtn.addEventListener("click", () => {
+    state.draftImageData = "";
+    photoInput.value = "";
+    photoPreview.src = "";
+    photoPreview.classList.add("hidden");
+    photoClearBtn.classList.add("hidden");
+    photoPickLabel.textContent = "📷 Snap / Pick Photo";
+    photoStatus.textContent = "JPG, PNG, or WebP · Fast campus upload";
+    photoStatus.style.color = "";
+  });
+
+  photoInput.addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    photoUploading = true;
+    photoStatus.textContent = "Compressing & uploading photo…";
+    photoStatus.style.color = "#1f45c4";
     try {
-      state.draftImageData = await compressImageFile(file);
-      const img = document.getElementById("photo-preview");
-      img.src = state.draftImageData;
-      img.classList.remove("hidden");
+      const compressed = await compressImageFile(file);
+      photoPreview.src = compressed;
+      photoPreview.classList.remove("hidden");
+      photoClearBtn.classList.remove("hidden");
+      const up = await api("/api/uploads/photo", {
+        method: "POST",
+        body: JSON.stringify({ image_data: compressed }),
+      });
+      state.draftImageData = up.url || compressed;
+      photoPickLabel.textContent = "📷 Change Photo";
+      photoStatus.textContent =
+        up.storage === "vercel_blob"
+          ? "✓ Saved to QuadDrop CDN"
+          : "✓ Photo ready";
+      photoStatus.style.color = "#0f766e";
     } catch (err) {
+      state.draftImageData = "";
+      photoPreview.classList.add("hidden");
+      photoClearBtn.classList.add("hidden");
+      photoStatus.textContent = "Upload failed — try again";
+      photoStatus.style.color = "#c4301c";
       toast(err.message, "error");
+    } finally {
+      photoUploading = false;
     }
   });
 
@@ -1198,7 +1266,7 @@ function openPostModal(defaultType = "market") {
     form.classList.toggle("hidden", needsPass);
     tplWrap.classList.toggle("hidden", needsPass);
 
-    document.getElementById("photo-field").classList.toggle("hidden", !isMarket);
+    document.getElementById("photo-field").classList.toggle("hidden", !(isMarket || isRental));
     document.getElementById("condition-field").classList.toggle("hidden", !isMarket);
     document.getElementById("duration-field").classList.toggle("hidden", !isRental);
     document.getElementById("deposit-field").classList.toggle("hidden", !isRental);
@@ -1278,8 +1346,12 @@ function openPostModal(defaultType = "market") {
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (photoUploading) {
+      toast("Photo is still uploading — give it a second!", "error");
+      return;
+    }
     const payload = Object.fromEntries(new FormData(form));
-    if (payload.type === "market" && state.draftImageData) {
+    if ((payload.type === "market" || payload.type === "rental") && state.draftImageData) {
       payload.image_data = state.draftImageData;
     }
     try {
@@ -1502,9 +1574,9 @@ function renderRequestDetailSheet(detail) {
     </div>
 
     ${
-      isMarket
-        ? `<div class="detail-photo-stage cat-${esc(req.category)}">
-            ${req.image_data ? `<img src="${esc(req.image_data)}" alt="${esc(req.title)}" />` : `<span>${categoryIcon(req.category)}</span>`}
+      isMarket || req.image_data
+        ? `<div class="detail-photo-stage cat-${esc(req.category)} ${req.image_data ? "has-photo" : ""}" id="detail-photo-stage">
+            ${req.image_data ? `<img src="${esc(req.image_data)}" alt="${esc(req.title)}" /><span class="photo-zoom-hint">Tap to zoom</span>` : `<span>${categoryIcon(req.category)}</span>`}
           </div>`
         : ""
     }
@@ -1555,6 +1627,11 @@ function renderRequestDetailSheet(detail) {
   `);
 
   document.getElementById("close-modal-btn").addEventListener("click", closeModal);
+
+  const photoStage = document.getElementById("detail-photo-stage");
+  if (photoStage && req.image_data) {
+    photoStage.addEventListener("click", () => openPhotoLightbox(req.image_data, req.title));
+  }
 
   const signinBtn = document.getElementById("detail-signin-btn");
   if (signinBtn) signinBtn.addEventListener("click", () => openAuthModal("login"));

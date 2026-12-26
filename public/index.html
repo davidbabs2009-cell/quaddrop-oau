@@ -9,8 +9,8 @@
   <link rel="canonical" href="https://quaddrop-oau.vercel.app/" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="QuadDrop OAU" />
-  <meta property="og:title" content="See it before you pay for it" />
-  <meta property="og:description" content="Buy and sell with OAU students. Your money is held until you've checked the item." />
+  <meta property="og:title" content="See it before you pay for it — QuadDrop OAU" />
+  <meta property="og:description" content="Buy and sell with OAU students. First month of selling is FREE for everyone · Top 10 waitlist referrers win Month 2 FREE." />
   <meta property="og:url" content="https://quaddrop-oau.vercel.app/" />
   <meta property="og:image" content="https://quaddrop-oau.vercel.app/img/share.jpg" />
   <meta property="og:image:width" content="1200" />
@@ -33,6 +33,7 @@
         <a href="#safe-buy">How it works</a>
         <a href="#market">What's on it</a>
         <a href="#borrow">Borrow</a>
+        <a href="/leaderboard">Leaderboard</a>
         <a href="#questions">Questions</a>
       </nav>
       <a href="#waitlist" class="btn">Join waitlist</a>
@@ -211,7 +212,8 @@
             </div>
             <div class="done-actions">
               <a id="wl-wa-share" href="#" target="_blank" rel="noopener" class="btn">Share on WhatsApp</a>
-              <a href="/quaddrop-oau-flier.jpg" download="QuadDrop-OAU-Flier.jpg" class="btn btn-line">Download the flier</a>
+              <a href="/leaderboard" class="btn btn-line">See live Top-10 race</a>
+              <a href="/quaddrop-oau-status.jpg" download="QuadDrop-OAU-WhatsApp-Status.jpg" class="btn btn-line">Status flier</a>
             </div>
           </div>
         </div>
@@ -229,6 +231,7 @@
           </div>
           <div id="pane-halls" role="tabpanel" aria-labelledby="tab-halls"><p class="empty">No one has joined yet. Put your hall first.</p></div>
           <div id="pane-refs" role="tabpanel" aria-labelledby="tab-refs" hidden><p class="empty">No invites yet. Join, then share your link to climb into the Top 10 for an extra free month.</p></div>
+          <p style="margin-top:16px;"><a href="/leaderboard" style="font-weight:800;color:var(--cobalt);text-decoration:none;">Open full Top-10 &amp; Hall Leaderboard →</a></p>
         </aside>
       </div>
     </section>
@@ -263,8 +266,10 @@
         </div>
         <ul>
           <li><a href="#waitlist">Join the waitlist</a></li>
+          <li><a href="/leaderboard">Live Top-10 leaderboard</a></li>
           <li><a href="/safety">Meetup rules and terms</a></li>
-          <li><a href="/quaddrop-oau-flier.jpg" download="QuadDrop-OAU-Flier.jpg">Download the flier</a></li>
+          <li><a href="/quaddrop-oau-flier.jpg" download="QuadDrop-OAU-Flier.jpg">Group flier</a></li>
+          <li><a href="/quaddrop-oau-status.jpg" download="QuadDrop-OAU-WhatsApp-Status.jpg">WhatsApp Status flier</a></li>
         </ul>
         <small>© 2026 QuadDrop OAU</small>
       </div>
@@ -364,6 +369,7 @@
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || "That didn't go through. Try again in a minute.");
         const { entry, position, already_joined } = data;
+        try { localStorage.setItem("qd_waitlist_code", entry.referral_code); } catch (_) {}
         const url = `${location.origin}/waitlist?ref=${encodeURIComponent(entry.referral_code)}`;
         const wa = `I just joined the QuadDrop waitlist. It's a marketplace for OAU students where you check the item before the seller gets paid. Join with my link and put ${entry.hall} ahead: ${url}`;
         $("wl-spot-num").textContent = already_joined ? `You're already in, at number ${position}.` : `You're number ${position} on the list.`;

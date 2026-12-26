@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="en-NG">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#1f45c4" />
+  <title>Live OAU Top-10 Race &amp; Hall Leaderboard — QuadDrop OAU</title>
+  <meta name="description" content="Watch the live OAU campus waitlist race! Month 1 of selling is FREE for everyone, and the Top 10 referrers win Month 2 FREE." />
+  <link rel="canonical" href="https://quaddrop-oau.vercel.app/leaderboard" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="QuadDrop OAU" />
+  <meta property="og:title" content="Which OAU Hall is Winning? — Live Top-10 Race" />
+  <meta property="og:description" content="Month 1 of selling is FREE for all OAU students. Climb into the Top 10 referrers to win Month 2 FREE too!" />
+  <meta property="og:url" content="https://quaddrop-oau.vercel.app/leaderboard" />
+  <meta property="og:image" content="https://quaddrop-oau.vercel.app/img/share-leaderboard.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" href="/img/mark.svg" type="image/svg+xml" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/landing.css" />
+  <style>
+    .lb-hero {
+      position: relative;
+      overflow: hidden;
+      background:
+        var(--texture),
+        linear-gradient(90deg, rgb(18 36 107 / 0.24) 0 96px, transparent 0 150px, rgb(18 36 107 / 0.12) 0 166px, transparent 0) 50% 0 / 380px 100%,
+        var(--cobalt);
+      color: var(--white);
+      padding-top: clamp(40px, 6vw, 72px);
+    }
+    .lb-hero-in {
+      display: grid;
+      gap: 28px;
+      padding-bottom: clamp(44px, 6vw, 68px);
+    }
+    .lb-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      width: fit-content;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgb(255 190 26 / 0.16);
+      border: 1px solid rgb(255 190 26 / 0.45);
+      color: var(--gold);
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .lb-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--gold);
+      box-shadow: 0 0 0 4px rgb(255 190 26 / 0.28);
+    }
+    .lb-hero h1 {
+      font-size: clamp(50px, 10vw, 96px);
+      font-weight: 900;
+      line-height: 0.94;
+      letter-spacing: -0.01em;
+    }
+    .lb-hero .lede {
+      color: rgb(255 255 255 / 0.92);
+      margin-top: 14px;
+      max-width: 58ch;
+    }
+    .lb-stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 14px;
+      margin-top: 8px;
+    }
+    .lb-stat {
+      background: rgb(18 36 107 / 0.48);
+      border: 1px solid rgb(255 255 255 / 0.16);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+    }
+    .lb-stat span {
+      display: block;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: rgb(255 255 255 / 0.76);
+      font-weight: 700;
+    }
+    .lb-stat strong {
+      display: block;
+      margin-top: 4px;
+      font: 900 extra-condensed clamp(32px, 4.2vw, 46px)/1 var(--font);
+      color: var(--gold);
+      font-variant-numeric: tabular-nums;
+    }
+    .lb-stat small {
+      display: block;
+      margin-top: 4px;
+      font-size: 13.5px;
+      color: rgb(255 255 255 / 0.82);
+    }
+
+    /* Check My Rank Bar */
+    .rank-check {
+      background: var(--texture), var(--sky);
+      border-bottom: 1px solid var(--rule);
+      padding-block: 30px;
+    }
+    .rank-check-box {
+      background: var(--white);
+      border: 2px solid var(--rule);
+      border-radius: var(--radius-lg);
+      padding: clamp(20px, 3vw, 28px);
+      display: grid;
+      gap: 16px;
+    }
+    .rank-check-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .rank-check-head h2 {
+      font-size: clamp(28px, 3.6vw, 40px);
+    }
+    .rank-check-form {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .rank-check-form input {
+      flex: 1 1 220px;
+      min-height: 48px;
+      padding: 0 16px;
+      border: 2px solid var(--rule);
+      border-radius: var(--radius);
+      background: var(--white);
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .rank-check-form input:focus {
+      outline: none;
+      border-color: var(--cobalt);
+    }
+    .rank-result {
+      padding: 16px 18px;
+      border-radius: var(--radius);
+      background: var(--sky);
+      border-left: 5px solid var(--cobalt);
+      display: grid;
+      gap: 12px;
+    }
+    .rank-result.winner {
+      background: #fff8de;
+      border-left-color: var(--gold-dark);
+    }
+    .rank-result-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .rank-result-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    /* Main Grid */
+    .lb-main {
+      padding-block: clamp(48px, 7vw, 84px);
+    }
+    .lb-grid {
+      display: grid;
+      gap: 40px;
+    }
+    @media (min-width: 960px) {
+      .lb-grid {
+        grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.85fr);
+        align-items: start;
+      }
+    }
+
+    .panel {
+      background: var(--white);
+      border: 2px solid var(--rule);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+    }
+    .panel-head {
+      padding: 22px 24px 18px;
+      background: var(--texture), var(--sky);
+      border-bottom: 1px solid var(--rule);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 12px;
+    }
+    .panel-head h2 {
+      font-size: clamp(32px, 4vw, 46px);
+      color: var(--navy);
+    }
+    .panel-head p {
+      font-size: 15px;
+      color: var(--ink-soft);
+      margin-top: 4px;
+    }
+    .panel-body {
+      padding: 20px 24px 26px;
+    }
+
+    /* Podium */
+    .podium {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+    .podium-card {
+      border-radius: var(--radius);
+      padding: 16px;
+      background: var(--sky);
+      border: 2px solid var(--rule);
+      position: relative;
+    }
+    .podium-card.p1 {
+      background: #fff7d6;
+      border-color: var(--gold-dark);
+    }
+    .podium-card.p2 {
+      background: #f1f5ff;
+      border-color: #93b4fb;
+    }
+    .podium-card.p3 {
+      background: #fff1ed;
+      border-color: #f4a393;
+    }
+    .podium-medal {
+      font: 900 extra-condensed 28px/1 var(--font);
+      color: var(--navy);
+    }
+    .podium-name {
+      margin-top: 6px;
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+    .podium-hall {
+      font-size: 13.5px;
+      color: var(--ink-soft);
+    }
+    .podium-count {
+      margin-top: 10px;
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--navy);
+      color: var(--gold);
+      font-size: 13px;
+      font-weight: 800;
+    }
+
+    /* Rows */
+    .lb-list {
+      display: grid;
+      gap: 10px;
+    }
+    .lb-row {
+      display: grid;
+      grid-template-columns: 42px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: var(--radius);
+      border: 1.5px solid var(--rule);
+      background: var(--white);
+    }
+    .lb-row.in-top10 {
+      background: #fdfeff;
+      border-color: #b7caf7;
+    }
+    .lb-row.cutoff-next {
+      border-style: dashed;
+    }
+    .lb-rank {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      font: 900 extra-condensed 24px/1 var(--font);
+      background: var(--sky);
+      color: var(--navy);
+    }
+    .lb-row.in-top10 .lb-rank {
+      background: var(--cobalt);
+      color: var(--white);
+    }
+    .lb-row.r1 .lb-rank { background: var(--gold); color: var(--navy); }
+    .lb-name {
+      font-weight: 800;
+      font-size: 16.5px;
+      color: var(--ink);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .lb-meta {
+      font-size: 13.5px;
+      color: var(--ink-soft);
+      margin-top: 2px;
+    }
+    .win-tag {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--gold);
+      color: var(--navy);
+      font-size: 11.5px;
+      font-weight: 800;
+      letter-spacing: 0.01em;
+    }
+    .lb-score {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .lb-score strong {
+      display: block;
+      font: 900 extra-condensed 26px/1 var(--font);
+      color: var(--cobalt);
+    }
+    .lb-score span {
+      font-size: 12px;
+      color: var(--ink-soft);
+      font-weight: 700;
+    }
+    .cutoff-divider {
+      text-align: center;
+      font-size: 12.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--tomato-text);
+      padding: 6px 0;
+    }
+
+    /* Hall Bars */
+    .hall-row {
+      display: grid;
+      gap: 6px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--sky);
+    }
+    .hall-row:last-child { border-bottom: 0; }
+    .hall-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+      font-size: 15.5px;
+    }
+    .hall-top strong { color: var(--ink); }
+    .hall-top span {
+      font-variant-numeric: tabular-nums;
+      font-weight: 800;
+      color: var(--cobalt);
+      white-space: nowrap;
+    }
+    .hall-bar {
+      height: 10px;
+      border-radius: 999px;
+      background: var(--sky);
+      overflow: hidden;
+    }
+    .hall-bar i {
+      display: block;
+      height: 100%;
+      border-radius: 999px;
+      background: var(--cobalt);
+      transition: width 420ms var(--ease-out);
+    }
+    .hall-row:first-child .hall-bar i { background: var(--tomato); }
+
+    /* Share Kit */
+    .share-kit {
+      margin-top: 36px;
+      background: var(--texture), var(--navy);
+      color: var(--white);
+      border-radius: var(--radius-lg);
+      padding: clamp(24px, 4vw, 38px);
+      display: grid;
+      gap: 20px;
+    }
+    @media (min-width: 820px) {
+      .share-kit {
+        grid-template-columns: 1fr auto;
+        align-items: center;
+      }
+    }
+    .share-kit h2 {
+      font-size: clamp(32px, 4.4vw, 48px);
+      color: var(--gold);
+    }
+    .share-kit p {
+      margin-top: 8px;
+      color: rgb(255 255 255 / 0.88);
+      max-width: 54ch;
+    }
+    .share-kit-btns {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .empty-box {
+      text-align: center;
+      padding: 30px 18px;
+      border-radius: var(--radius);
+      background: var(--sky);
+      color: var(--ink-soft);
+    }
+    .empty-box strong {
+      display: block;
+      color: var(--navy);
+      font-size: 19px;
+      margin-bottom: 6px;
+    }
+    .live-note {
+      font-size: 13px;
+      color: var(--ink-soft);
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top on-dark">
+    <div class="wrap top-in">
+      <a href="/" class="brand"><svg class="logo" viewBox="4 2 118 132" width="34" height="38" aria-hidden="true"><path d="M38 40V32a22 22 0 0 1 44 0v8" fill="none" stroke="currentColor" stroke-width="11"/><path fill="currentColor" d="M22 38h36v36H12V48a10 10 0 0 1 10-10zM62 38h36a10 10 0 0 1 10 10v26H62zM12 78h46v38H22a10 10 0 0 1-10-10z"/><path class="drop" d="M66 82h40v30a10 10 0 0 1-10 10H66z"/></svg>QuadDrop</a>
+      <nav aria-label="Main">
+        <a href="/#safe-buy">How it works</a>
+        <a href="/#market">What's on it</a>
+        <a href="/leaderboard" aria-current="page">Leaderboard</a>
+        <a href="/safety">Safety</a>
+      </nav>
+      <a href="/waitlist" class="btn">Join waitlist</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="lb-hero on-dark">
+      <div class="wrap lb-hero-in">
+        <span class="lb-pill"><span class="lb-dot" aria-hidden="true"></span> LIVE OAU CAMPUS RACE</span>
+        <div>
+          <h1>Top 10 Referrers Win Month 2 Free.</h1>
+          <p class="lede">Month 1 of selling on QuadDrop OAU is <strong>FREE for everyone</strong>. Share your invite link in your hostel and department groups — the Top 10 students on this board when we open get a second month of selling completely free.</p>
+        </div>
+        <div class="lb-stats">
+          <div class="lb-stat">
+            <span>OAU Students Joined</span>
+            <strong id="stat-total">--</strong>
+            <small id="stat-sellers">Loading live count…</small>
+          </div>
+          <div class="lb-stat">
+            <span>Leading Hall / Hostel</span>
+            <strong id="stat-top-hall">--</strong>
+            <small id="stat-top-hall-sub">Battle of Great Ife halls</small>
+          </div>
+          <div class="lb-stat">
+            <span>To Enter Top 10</span>
+            <strong id="stat-cutoff">--</strong>
+            <small>Invites needed for Month 2 FREE</small>
+          </div>
+        </div>
+      </div>
+      <div class="weave" aria-hidden="true"></div>
+    </section>
+
+    <section class="rank-check" aria-labelledby="check-title">
+      <div class="wrap">
+        <div class="rank-check-box">
+          <div class="rank-check-head">
+            <div>
+              <h2 id="check-title">Check your live rank</h2>
+              <p style="font-size:15px;color:var(--ink-soft);margin-top:4px;">Enter your QuadDrop invite code (no phone numbers or emails are ever shown).</p>
+            </div>
+            <span class="live-note" id="last-updated">Updating live…</span>
+          </div>
+          <form class="rank-check-form" id="rank-form">
+            <input id="rank-code-input" name="code" placeholder="e.g. OAU-ADE-7X2" maxlength="24" autocomplete="off" required />
+            <button class="btn btn-cobalt" type="submit" id="rank-btn">Check my rank</button>
+            <a href="/waitlist" class="btn">Not on the list? Join</a>
+          </form>
+          <p id="rank-error" class="error" role="alert" hidden></p>
+          <div id="rank-result" class="rank-result" hidden></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="lb-main">
+      <div class="wrap">
+        <div class="lb-grid">
+          <!-- Top 10 Referrers Panel -->
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Top 10 Referrers</h2>
+                <p>First name + initial + hall only. Updates automatically every 30 seconds.</p>
+              </div>
+              <a href="/waitlist" class="btn">Get your invite link</a>
+            </div>
+            <div class="panel-body">
+              <div id="podium-wrap"></div>
+              <div id="ref-list-wrap">
+                <div class="empty-box"><strong>Loading Top 10 race…</strong></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Battle of the OAU Halls Panel -->
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Battle of OAU Halls</h2>
+                <p>Which hall or hostel is bringing the most students?</p>
+              </div>
+            </div>
+            <div class="panel-body" id="hall-list-wrap">
+              <div class="empty-box"><strong>Loading hall standings…</strong></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="share-kit on-dark">
+          <div>
+            <h2>Put your hall on top</h2>
+            <p>Drop the QuadDrop OAU flier on your WhatsApp status or hostel group with your personal invite link. Every classmate who signs up moves you closer to the Top 10.</p>
+          </div>
+          <div class="share-kit-btns">
+            <a href="/quaddrop-oau-status.jpg" download="QuadDrop-OAU-WhatsApp-Status.jpg" class="btn">Download Status Flier</a>
+            <a href="/quaddrop-oau-flier.jpg" download="QuadDrop-OAU-Flier.jpg" class="btn btn-line">Download Group Flier</a>
+            <button type="button" class="btn btn-line" id="copy-board-btn">Share this board</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="on-dark">
+    <div class="weave" aria-hidden="true"></div>
+    <div class="foot">
+      <p class="wordmark" aria-hidden="true">QuadDrop</p>
+      <div class="wrap foot-in">
+        <div>
+          <p>Buy, sell and borrow with other students at Obafemi Awolowo University, Ile-Ife.</p>
+        </div>
+        <ul>
+          <li><a href="/">Home</a></li>
+          <li><a href="/waitlist">Join the waitlist</a></li>
+          <li><a href="/safety">Meetup rules and terms</a></li>
+          <li><a href="/quaddrop-oau-status.jpg" download="QuadDrop-OAU-WhatsApp-Status.jpg">WhatsApp Status flier</a></li>
+        </ul>
+        <small>© 2026 QuadDrop OAU</small>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+    async function loadLeaderboard() {
+      try {
+        const res = await fetch("/api/waitlist/stats", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const total = Number(data.total_count || 0);
+        const sellers = Number(data.sellers_count || 0);
+        const halls = data.hall_leaderboard || [];
+        const refs = data.referral_leaderboard || [];
+        const cutoff = Number(data.cutoff_referrals || 1);
+
+        $("stat-total").textContent = total.toLocaleString("en-NG");
+        $("stat-sellers").textContent = sellers ? `${sellers} planning to sell on launch` : "Month 1 selling is FREE for all";
+
+        if (halls.length) {
+          $("stat-top-hall").textContent = halls[0].hall.replace(/\s*\(.*?\)\s*/g, "");
+          $("stat-top-hall-sub").textContent = `${plural(Number(halls[0].count), "student", "students")} leading campus`;
+        } else {
+          $("stat-top-hall").textContent = "Open Race";
+          $("stat-top-hall-sub").textContent = "Be the first to put your hall #1";
+        }
+        $("stat-cutoff").textContent = plural(cutoff, "invite", "invites");
+
+        // Render Top 3 Podium + Ranked List
+        if (!refs.length) {
+          $("podium-wrap").innerHTML = "";
+          $("ref-list-wrap").innerHTML = `
+            <div class="empty-box">
+              <strong>The Top 10 spots are wide open right now!</strong>
+              <p>Join the waitlist and invite even 1 friend to claim #1 on Great Ife campus and lock in Month 2 of selling FREE.</p>
+              <a href="/waitlist" class="btn" style="margin-top:14px;">Claim #1 Spot →</a>
+            </div>
+          `;
+        } else {
+          const top3 = refs.slice(0, 3);
+          const medals = ["#1 GOLD", "#2 SILVER", "#3 BRONZE"];
+          $("podium-wrap").innerHTML = `
+            <div class="podium">
+              ${top3.map((r, idx) => `
+                <div class="podium-card p${idx + 1}">
+                  <div class="podium-medal">${medals[idx]}</div>
+                  <div class="podium-name">${esc(r.display_name)}</div>
+                  <div class="podium-hall">${esc(r.hall)}</div>
+                  <span class="podium-count">${plural(Number(r.referral_count), "invite", "invites")}</span>
+                </div>
+              `).join("")}
+            </div>
+          `;
+
+          let rowsHtml = "";
+          refs.forEach((r, idx) => {
+            if (idx === 10) {
+              rowsHtml += `<div class="cutoff-divider">▲ Top 10 Winners Zone (Month 2 FREE) · Below: Chasing Pack ▼</div>`;
+            }
+            const win = Boolean(r.extra_month_won);
+            rowsHtml += `
+              <div class="lb-row ${win ? "in-top10" : "cutoff-next"} ${r.rank === 1 ? "r1" : ""}">
+                <div class="lb-rank">#${Number(r.rank)}</div>
+                <div>
+                  <div class="lb-name">
+                    ${esc(r.display_name)}
+                    ${win ? `<span class="win-tag">Month 2 FREE</span>` : ""}
+                  </div>
+                  <div class="lb-meta">${esc(r.hall)}</div>
+                </div>
+                <div class="lb-score">
+                  <strong>${Number(r.referral_count)}</strong>
+                  <span>${Number(r.referral_count) === 1 ? "invite" : "invites"}</span>
+                </div>
+              </div>
+            `;
+          });
+          $("ref-list-wrap").innerHTML = `<div class="lb-list">${rowsHtml}</div>`;
+        }
+
+        // Render Hall Breakdown
+        if (!halls.length) {
+          $("hall-list-wrap").innerHTML = `
+            <div class="empty-box">
+              <strong>No halls on the board yet</strong>
+              <p>Join first and put Awo, Moremi, Fajuyi, Ojaja, or your hostel at #1.</p>
+            </div>
+          `;
+        } else {
+          const maxHall = Math.max(1, Number(halls[0].count));
+          $("hall-list-wrap").innerHTML = halls.map((h, i) => {
+            const cnt = Number(h.count);
+            const pct = total ? Math.round((cnt / total) * 100) : 0;
+            const barW = Math.max(8, Math.round((cnt / maxHall) * 100));
+            return `
+              <div class="hall-row">
+                <div class="hall-top">
+                  <strong>${i + 1}. ${esc(h.hall)}</strong>
+                  <span>${cnt} (${pct}%)</span>
+                </div>
+                <div class="hall-bar"><i style="width:${barW}%"></i></div>
+              </div>
+            `;
+          }).join("");
+        }
+
+        const now = new Date();
+        $("last-updated").textContent = `Live · updated ${now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+      } catch (_) {}
+    }
+
+    async function lookupRank(code) {
+      const err = $("rank-error");
+      const box = $("rank-result");
+      err.hidden = true;
+      box.hidden = true;
+      const clean = String(code || "").trim().toUpperCase();
+      if (!clean) return;
+      try {
+        const res = await fetch(`/api/waitlist/rank?code=${encodeURIComponent(clean)}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Could not find that referral code.");
+        try { localStorage.setItem("qd_waitlist_code", data.referral_code); } catch (_) {}
+
+        const shareUrl = `${location.origin}/waitlist?ref=${encodeURIComponent(data.referral_code)}`;
+        const waText = `I'm on the QuadDrop OAU waitlist (${data.hall})! Month 1 of selling is FREE for everyone and Top 10 referrers win Month 2 FREE. Join with my link so we climb the board: ${shareUrl}`;
+        const statusLine = data.in_top_10
+          ? `🏆 You are currently <strong>#${data.rank} in the Top 10</strong> — Month 2 FREE is unlocked! Keep sharing to protect your spot.`
+          : data.rank
+            ? `You're currently <strong>#${data.rank}</strong> with ${plural(data.referral_count, "invite", "invites")}. Invite <strong>${plural(data.invites_needed_for_top_10, "more classmate", "more classmates")}</strong> to break into the Top 10!`
+            : `You're #${data.waitlist_position} on the waitlist with 0 invites yet. Invite <strong>${plural(data.invites_needed_for_top_10, "classmate", "classmates")}</strong> to enter the Top 10 for Month 2 FREE!`;
+
+        box.className = `rank-result ${data.in_top_10 ? "winner" : ""}`;
+        box.innerHTML = `
+          <div class="rank-result-top">
+            <div>
+              <strong style="font-size:19px;color:var(--navy);">${esc(data.display_name)}</strong>
+              <span style="font-size:14px;color:var(--ink-soft);margin-left:8px;">${esc(data.hall)} · Code: <code>${esc(data.referral_code)}</code></span>
+            </div>
+            <span class="win-tag">${plural(Number(data.referral_count), "invite", "invites")}</span>
+          </div>
+          <p style="font-size:15.5px;color:var(--ink);">${statusLine}</p>
+          <div class="rank-result-actions">
+            <a href="https://wa.me/?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener" class="btn">Share my link on WhatsApp</a>
+            <button type="button" class="btn btn-cobalt" id="copy-my-link-btn">Copy my invite link</button>
+          </div>
+        `;
+        box.hidden = false;
+        $("copy-my-link-btn").addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(shareUrl);
+            $("copy-my-link-btn").textContent = "Copied!";
+            setTimeout(() => ($("copy-my-link-btn").textContent = "Copy my invite link"), 2000);
+          } catch (_) {}
+        });
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.hidden = false;
+      }
+    }
+
+    $("rank-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      lookupRank($("rank-code-input").value);
+    });
+
+    $("copy-board-btn").addEventListener("click", async () => {
+      const url = `${location.origin}/leaderboard`;
+      try {
+        await navigator.clipboard.writeText(url);
+        $("copy-board-btn").textContent = "Board link copied!";
+        setTimeout(() => ($("copy-board-btn").textContent = "Share this board"), 2200);
+      } catch (_) {}
+    });
+
+    // Auto-check code from ?code=... or saved localStorage from waitlist signup
+    const urlCode = (new URLSearchParams(location.search).get("code") || "").trim().toUpperCase();
+    let savedCode = "";
+    try { savedCode = localStorage.getItem("qd_waitlist_code") || ""; } catch (_) {}
+    const initialCode = urlCode || savedCode;
+    if (initialCode) {
+      $("rank-code-input").value = initialCode;
+      lookupRank(initialCode);
+    }
+
+    loadLeaderboard();
+    setInterval(loadLeaderboard, 30000);
+  </script>
+</body>
+</html>

@@ -1,3 +1,4 @@
+import base64
 import csv
 import hashlib
 import hmac
@@ -26,7 +27,7 @@ CSP_HEADER = (
     "script-src 'self' 'unsafe-inline'; "
     "style-src 'self' 'unsafe-inline' https://api.fontshare.com https://fonts.googleapis.com; "
     "font-src 'self' https://cdn.fontshare.com https://api.fontshare.com https://fonts.gstatic.com data:; "
-    "img-src 'self' data: blob:; "
+    "img-src 'self' data: blob: https://*.public.blob.vercel-storage.com; "
     "media-src 'self' blob:; "
     "connect-src 'self'; "
     "frame-ancestors 'none'; "
@@ -173,6 +174,118 @@ def credit_payment_intent(conn, reference: str, paid_kobo: int, channel: str = "
     )
     updated = conn.execute("SELECT * FROM payment_intents WHERE id = ?", (intent["id"],)).fetchone()
     return True, dict(updated)
+
+
+BLOB_URL_RE = re.compile(
+    r"^https://[a-z0-9.-]+\.public\.blob\.vercel-storage\.com/[A-Za-z0-9/_.~%-]+$"
+)
+MAX_PHOTO_BYTES = 2_500_000
+
+
+def validate_and_decode_image_data_url(data_url: str) -> tuple[bytes, str, str]:
+    """Decode & verify JPEG/PNG/WebP magic bytes to block XSS/SVG/non-image uploads."""
+    if not isinstance(data_url, str) or not data_url.startswith("data:image/"):
+        raise APIError(400, "Upload a valid JPEG, PNG, or WebP photo.")
+    if ";base64," not in data_url:
+        raise APIError(400, "Invalid image encoding.")
+    header, b64_part = data_url.split(";base64,", 1)
+    mime = header[5:].strip().lower()
+    if mime == "image/jpg":
+        mime = "image/jpeg"
+    if mime not in ("image/jpeg", "image/png", "image/webp"):
+        raise APIError(400, "Only JPEG, PNG, and WebP photos are supported.")
+    if len(b64_part) > int(MAX_PHOTO_BYTES * 1.4):
+        raise APIError(413, "Photo is too large (max 2.5 MB).")
+    try:
+        raw = base64.b64decode(b64_part, validate=True)
+    except Exception:
+        raise APIError(400, "Could not decode uploaded photo.")
+    if len(raw) < 32 or len(raw) > MAX_PHOTO_BYTES:
+        raise APIError(400, "Photo size must be under 2.5 MB.")
+
+    # Verify real file signature (magic bytes)
+    if raw.startswith(b"\xff\xd8\xff"):
+        return raw, "image/jpeg", "jpg"
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return raw, "image/png", "png"
+    if len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return raw, "image/webp", "webp"
+    raise APIError(400, "Unsupported or corrupted image file.")
+
+
+def upload_image_to_vercel_blob(raw_bytes: bytes, content_type: str, ext: str, user_id: int) -> str:
+    """Upload validated listing photo to Vercel Blob public CDN and return its HTTPS URL."""
+    token = db.BLOB_READ_WRITE_TOKEN
+    if not token:
+        raise APIError(503, "Vercel Blob is not configured.")
+    pathname = f"listings/u{user_id}-{db.now_ts()}-{secrets.token_hex(4)}.{ext}"
+
+    # Preferred: official Vercel Python Blob SDK (`vercel` package)
+    try:
+        from vercel.blob import sync as vercel_blob
+
+        uploaded = vercel_blob.put_blob(
+            pathname,
+            raw_bytes,
+            access="public",
+            content_type=content_type,
+            add_random_suffix=True,
+        )
+        if getattr(uploaded, "url", ""):
+            return str(uploaded.url)
+    except ImportError:
+        pass
+    except Exception as e:
+        print(f"[QuadDrop Blob SDK WARN] Falling back to Blob REST API: {e}")
+
+    # Direct Vercel Blob REST API fallback (zero external dependencies)
+    url = f"https://blob.vercel-storage.com/{pathname}"
+    req = urllib.request.Request(
+        url,
+        data=raw_bytes,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "x-api-version": "7",
+            "x-content-type": content_type,
+            "x-add-random-suffix": "1",
+            "x-access": "public",
+            "Content-Type": content_type,
+            "User-Agent": "QuadDrop-OAU/1.0",
+        },
+        method="PUT",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+            blob_url = str(payload.get("url") or "").strip()
+            if not blob_url:
+                raise APIError(502, "Vercel Blob did not return a photo URL.")
+            return blob_url
+    except APIError:
+        raise
+    except urllib.error.HTTPError as e:
+        raw_err = e.read().decode("utf-8", errors="replace")[:180]
+        raise APIError(502, f"Photo upload failed: {raw_err}")
+    except Exception as e:
+        raise APIError(502, f"Could not reach Vercel Blob storage: {e}")
+
+
+def resolve_listing_image(image_input: str, user_id: int) -> tuple[str, str]:
+    """Validate and store a listing image. Returns (stored_url_or_data, storage_kind)."""
+    val = str(image_input or "").strip()
+    if not val:
+        return "", "none"
+    if BLOB_URL_RE.match(val):
+        return val, "vercel_blob"
+    if val.startswith("data:image/"):
+        raw, ctype, ext = validate_and_decode_image_data_url(val)
+        if db.BLOB_ENABLED:
+            blob_url = upload_image_to_vercel_blob(raw, ctype, ext, user_id)
+            return blob_url, "vercel_blob"
+        if len(val) > 1_200_000:
+            raise APIError(400, "Photo is too large. Please pick a smaller image.")
+        return val, "inline"
+    raise APIError(400, "Invalid listing photo URL.")
 
 
 def send_resend_email(to_email: str, subject: str, html_body: str) -> bool:
@@ -412,6 +525,8 @@ class QuadDropHandler(BaseHTTPRequestHandler):
         clean_path = url_path.lstrip("/")
         if clean_path in ("", "waitlist"):
             file_path = PUBLIC_DIR / "index.html"
+        elif clean_path == "leaderboard":
+            file_path = PUBLIC_DIR / "leaderboard.html"
         elif clean_path == "admin":
             file_path = PUBLIC_DIR / "admin.html"
         elif db.WAITLIST_ONLY and clean_path in ("app", "app.html"):
@@ -541,6 +656,7 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     "free_launch_month": db.FREE_LAUNCH_MONTH,
                     "top_referrer_slots": db.TOP_REFERRER_SLOTS,
                     "email_otp_enabled": bool(db.RESEND_API_KEY),
+                    "blob_enabled": db.BLOB_ENABLED,
                     "paystack_enabled": db.PAYSTACK_ENABLED,
                     "paystack_public_key": db.PAYSTACK_PUBLIC_KEY,
                     "paystack_test_mode": db.PAYSTACK_TEST_MODE,
@@ -571,16 +687,16 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                 sellers = conn.execute(
                     "SELECT COUNT(*) AS c FROM waitlist WHERE role IN ('seller', 'both')"
                 ).fetchone()["c"]
-                unlocked = conn.execute(
-                    "SELECT COUNT(*) AS c FROM waitlist WHERE referral_count >= 3"
-                ).fetchone()["c"]
+                total_refs = conn.execute(
+                    "SELECT COALESCE(SUM(referral_count), 0) AS s FROM waitlist"
+                ).fetchone()["s"]
                 halls = conn.execute(
                     """
                     SELECT hall, COUNT(*) AS count
                     FROM waitlist
                     GROUP BY hall
                     ORDER BY count DESC, hall ASC
-                    LIMIT 15
+                    LIMIT 20
                     """
                 ).fetchall()
                 top_refs = conn.execute(
@@ -589,7 +705,7 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     FROM waitlist
                     WHERE referral_count > 0
                     ORDER BY referral_count DESC, id ASC
-                    LIMIT 10
+                    LIMIT 25
                     """
                 ).fetchall()
             ref_board = [
@@ -603,16 +719,75 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                 }
                 for i, r in enumerate(top_refs)
             ]
+            cutoff_refs = (
+                ref_board[db.TOP_REFERRER_SLOTS - 1]["referral_count"]
+                if len(ref_board) >= db.TOP_REFERRER_SLOTS
+                else 1
+            )
             return self.send_json(
                 200,
                 {
                     "total_count": total,
                     "sellers_count": sellers,
+                    "total_referrals": int(total_refs or 0),
                     "unlocked_free_pass_count": min(len(ref_board), db.TOP_REFERRER_SLOTS),
                     "top_referrer_slots": db.TOP_REFERRER_SLOTS,
+                    "cutoff_referrals": cutoff_refs,
                     "free_launch_month": db.FREE_LAUNCH_MONTH,
                     "hall_leaderboard": [dict(h) for h in halls],
                     "referral_leaderboard": ref_board,
+                },
+            )
+
+        if path == "/api/waitlist/rank":
+            code = (qs.get("code", [""])[0] or "").strip().upper()[:24]
+            if not code or not re.fullmatch(r"[A-Z0-9-]+", code):
+                raise APIError(400, "Enter your QuadDrop referral code (e.g. OAU-ADE-7X2).")
+            with db.get_conn() as conn:
+                entry = conn.execute(
+                    "SELECT id, full_name, hall, referral_code, referral_count FROM waitlist WHERE referral_code = ?",
+                    (code,),
+                ).fetchone()
+                if not entry:
+                    raise APIError(404, "Referral code not found. Double-check the code you got when joining.")
+                my_refs = int(entry["referral_count"] or 0)
+                if my_refs > 0:
+                    ahead = conn.execute(
+                        """
+                        SELECT COUNT(*) AS c FROM waitlist
+                        WHERE referral_count > ?
+                           OR (referral_count = ? AND id < ?)
+                        """,
+                        (my_refs, my_refs, entry["id"]),
+                    ).fetchone()["c"]
+                    rank = int(ahead) + 1
+                else:
+                    rank = None
+                top_rows = conn.execute(
+                    """
+                    SELECT referral_count FROM waitlist
+                    WHERE referral_count > 0
+                    ORDER BY referral_count DESC, id ASC
+                    LIMIT 10
+                    """
+                ).fetchall()
+                tenth_refs = int(top_rows[db.TOP_REFERRER_SLOTS - 1]["referral_count"]) if len(top_rows) >= db.TOP_REFERRER_SLOTS else 0
+                in_top_10 = rank is not None and rank <= db.TOP_REFERRER_SLOTS
+                invites_needed = 0 if in_top_10 else max(1, (tenth_refs + 1) - my_refs)
+                spot = conn.execute(
+                    "SELECT COUNT(*) AS c FROM waitlist WHERE id <= ?", (entry["id"],)
+                ).fetchone()["c"]
+            return self.send_json(
+                200,
+                {
+                    "display_name": format_public_name(entry["full_name"]),
+                    "hall": entry["hall"],
+                    "referral_code": entry["referral_code"],
+                    "referral_count": my_refs,
+                    "waitlist_position": int(spot),
+                    "rank": rank,
+                    "in_top_10": in_top_10,
+                    "invites_needed_for_top_10": invites_needed,
                 },
             )
 
@@ -767,6 +942,7 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     "pending_payouts": pending_payouts,
                     "paystack_enabled": db.PAYSTACK_ENABLED,
                     "paystack_test_mode": db.PAYSTACK_TEST_MODE,
+                    "blob_enabled": db.BLOB_ENABLED,
                     "database_engine": db.DATABASE_ENGINE,
                     "production_mode": db.PRODUCTION_MODE,
                     "free_launch_month": db.FREE_LAUNCH_MONTH,
@@ -1463,6 +1639,18 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                 fresh = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
                 return self.send_json(200, {"user": db.serialize_user(fresh), "free_promo": False})
 
+        if path == "/api/uploads/photo":
+            with db.get_conn() as conn:
+                user = self.get_current_user(conn, required=True)
+                if not check_rate_limit(conn, "photo_up", f"{client_ip}:{user['id']}", max_hits=20, window_secs=900):
+                    raise APIError(429, "Too many photo uploads. Wait a few minutes.")
+                record_rate_hit(conn, "photo_up", f"{client_ip}:{user['id']}")
+                img_input = str(body.get("image_data", "")).strip()
+                if not img_input:
+                    raise APIError(400, "No photo provided.")
+                stored_url, storage_kind = resolve_listing_image(img_input, user["id"])
+            return self.send_json(201, {"url": stored_url, "storage": storage_kind})
+
         if path == "/api/requests":
             with db.get_conn() as conn:
                 user = self.get_current_user(conn, required=True)
@@ -1481,11 +1669,8 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                 description = str(body.get("description", "")).strip()
                 category = str(body.get("category", "gadgets")).strip()
                 condition = str(body.get("condition", "Neatly Used" if req_type == "market" else "")).strip()
-                image_data = str(body.get("image_data", "")).strip()
-                if image_data and not image_data.startswith("data:image/"):
-                    image_data = ""
-                if len(image_data) > 1_200_000:
-                    raise APIError(400, "Photo is too large. Please pick a smaller image.")
+                raw_image = str(body.get("image_data", "")).strip()
+                image_data, _ = resolve_listing_image(raw_image, user["id"]) if raw_image else ("", "none")
 
                 building = str(body.get("building", db.CAMPUS_BUILDINGS[0])).strip()
                 exact_spot = str(body.get("exact_spot", "")).strip()
