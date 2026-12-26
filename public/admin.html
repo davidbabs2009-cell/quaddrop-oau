@@ -285,6 +285,7 @@
       <div class="adm-tabs" role="tablist">
         <button class="adm-tab active" data-tab="waitlist" type="button" id="tab-btn-waitlist">📋 Waitlist</button>
         <button class="adm-tab" data-tab="referrers" type="button" id="tab-btn-referrers">🏆 Referrals &amp; Halls</button>
+        <button class="adm-tab" data-tab="payouts" type="button" id="tab-btn-payouts">💸 Payout Queue</button>
         <button class="adm-tab" data-tab="revenue" type="button" id="tab-btn-revenue">₦ Revenue</button>
         <button class="adm-tab" data-tab="disputes" type="button" id="tab-btn-disputes">🚨 Disputes</button>
       </div>
@@ -333,7 +334,16 @@
         </div>
       </section>
 
-      <!-- TAB 3: REVENUE & FOUNDER WITHDRAWAL -->
+      <!-- TAB 3: STUDENT PAYOUT QUEUE -->
+      <section id="pane-payouts" hidden>
+        <div class="card" style="margin-bottom:18px;">
+          <h2 style="font-size:28px;margin-bottom:6px;">Student Bank Withdrawal Queue</h2>
+          <p style="font-size:14.5px;color:var(--ink-soft);">When OAU sellers withdraw Naira from their wallet, their bank/OPay details appear here. Transfer from your Paystack settlement bank and tap <strong>✓ Mark Paid</strong> (or <strong>✗ Reject &amp; Refund</strong> if details are wrong).</p>
+        </div>
+        <div id="payouts-wrap"></div>
+      </section>
+
+      <!-- TAB 4: REVENUE & FOUNDER WITHDRAWAL -->
       <section id="pane-revenue" hidden>
         <div class="split-grid">
           <div class="card">
@@ -392,6 +402,7 @@
       waitlist: [],
       summary: {},
       revenue: null,
+      payouts: [],
       disputes: [],
       tab: "waitlist",
       search: "",
@@ -450,6 +461,9 @@
       const pills = [];
       if (state.user?.is_admin) {
         pills.push(`<span class="adm-pill ${isPg ? "ok" : "warn"}">${isPg ? "🟢 Permanent Cloud Postgres" : "⚠️ Temporary SQLite"}</span>`);
+        const psOn = Boolean(state.revenue?.paystack_enabled ?? state.meta?.paystack_enabled);
+        const psTest = Boolean(state.revenue?.paystack_test_mode ?? state.meta?.paystack_test_mode);
+        pills.push(`<span class="adm-pill ${psOn ? (psTest ? "warn" : "ok") : ""}">${psOn ? (psTest ? "🧪 Paystack Test Keys" : "💳 Paystack Live") : "💳 Paystack Keys Pending"}</span>`);
       }
       pills.push(`<span class="adm-pill">${isProd ? "🔒 Production Mode" : "🧪 Demo/Dev Mode"}</span>`);
       pills.push(`<span class="adm-pill">${isWlOnly ? "⏳ Waitlist-Only Pre-Launch" : "🛍️ Marketplace Open"}</span>`);
@@ -488,8 +502,10 @@
         </div>
       `;
 
+      const pendPayouts = state.revenue?.pending_payouts ?? state.payouts.filter((p) => p.status === "pending").length;
       $("tab-btn-waitlist").textContent = `📋 Waitlist (${total})`;
       $("tab-btn-referrers").textContent = `🏆 Referrals & Halls (${winners})`;
+      $("tab-btn-payouts").textContent = `💸 Payouts (${pendPayouts})`;
       $("tab-btn-revenue").textContent = `₦ Revenue`;
       $("tab-btn-disputes").textContent = `🚨 Disputes (${openDisp})`;
     }
@@ -702,30 +718,94 @@
       });
     }
 
+    function renderPayouts() {
+      const wrap = $("payouts-wrap");
+      if (!state.payouts.length) {
+        wrap.innerHTML = `<div class="card"><div class="empty-box">No student withdrawal requests yet.</div></div>`;
+        return;
+      }
+      wrap.innerHTML = state.payouts.map((p) => `
+        <div class="dispute-item">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div>
+              <strong style="font-size:19px;color:var(--navy);">${fmtNaira(p.amount_ngn)}</strong>
+              <span style="margin-left:8px;font-weight:800;color:var(--ink);">${esc(p.student_name)}</span>
+              <span class="mono" style="margin-left:8px;">${esc(p.reference)}</span>
+            </div>
+            <span class="tag ${p.status === "pending" ? "seller" : p.status === "paid" ? "done" : "open"}">${esc(p.status)}</span>
+          </div>
+          <div class="dispute-quote" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+            <div>
+              <strong>${esc(p.bank_name)}</strong> · <span class="mono" style="color:var(--navy);font-size:15px;">${esc(p.account_number)}</span> · <strong>${esc(p.account_name)}</strong>
+              <div class="student-email">${esc(p.student_email)} · ${esc(p.matric_no || "")} · Requested ${fmtDate(p.created_at)}</div>
+            </div>
+            <button class="btn btn-line btn-sm" data-copy-acc="${esc(p.account_number)}" type="button">Copy Acc #</button>
+          </div>
+          ${
+            p.status === "pending"
+              ? `<div style="display:flex;flex-wrap:wrap;gap:8px;">
+                   <button class="btn btn-sm" data-payout-id="${p.id}" data-payout-act="mark_paid" type="button">✓ Mark Paid</button>
+                   <button class="btn btn-tomato btn-sm" data-payout-id="${p.id}" data-payout-act="reject" type="button">✗ Reject &amp; Refund</button>
+                 </div>`
+              : `<div style="font-size:13.5px;color:var(--ink-soft);font-weight:700;">${esc(p.admin_note || p.status)} · ${fmtDate(p.processed_at)}</div>`
+          }
+        </div>
+      `).join("");
+
+      wrap.querySelectorAll("[data-copy-acc]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await navigator.clipboard?.writeText(btn.dataset.copyAcc).catch(() => {});
+          showToast(`Copied account number ${btn.dataset.copyAcc}!`);
+        });
+      });
+
+      wrap.querySelectorAll("[data-payout-id]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const isReject = btn.dataset.payoutAct === "reject";
+          try {
+            await api(`/api/admin/payouts/${btn.dataset.payoutId}/process`, {
+              method: "POST",
+              body: JSON.stringify({
+                action: btn.dataset.payoutAct,
+                admin_note: isReject ? "Rejected & refunded by Founder Admin" : "Paid via Bank/OPay transfer",
+              }),
+            });
+            showToast(isReject ? "Withdrawal rejected & refunded to student wallet!" : "Marked as Paid ✓");
+            await loadAdminData();
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+      });
+    }
+
     function setTab(tab) {
       state.tab = tab;
       document.querySelectorAll(".adm-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
-      ["waitlist", "referrers", "revenue", "disputes"].forEach((t) => {
+      ["waitlist", "referrers", "payouts", "revenue", "disputes"].forEach((t) => {
         $("pane-" + t).hidden = t !== tab;
       });
     }
 
     async function loadAdminData() {
-      const [rev, wl, disp] = await Promise.all([
+      const [rev, wl, disp, pays] = await Promise.all([
         api("/api/revenue"),
         api("/api/waitlist/list"),
         api("/api/admin/disputes"),
+        api("/api/admin/payouts"),
       ]);
       state.revenue = rev;
       state.waitlist = wl.entries || [];
       state.summary = wl.summary || {};
       state.disputes = disp.disputes || [];
+      state.payouts = pays.payouts || [];
 
       renderStatusPills();
       renderStats();
       populateHallFilter();
       renderWaitlistTable();
       renderReferrersAndHalls();
+      renderPayouts();
       renderRevenue();
       renderDisputes();
     }

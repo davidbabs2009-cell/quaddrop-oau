@@ -33,15 +33,10 @@ FREE_LAUNCH_MONTH = os.environ.get("FREE_LAUNCH_MONTH", "true").strip().lower() 
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "founder@student.oauife.edu.ng").strip().lower()
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "QuadDropFounder2026!")
 
-BACHS_API_KEY = os.environ.get("BACHS_API_KEY", "").strip()
-BACHS_WEBHOOK_SECRET = os.environ.get("BACHS_WEBHOOK_SECRET", "").strip()
-BACHS_PAYOUT_DESTINATION = os.environ.get("BACHS_PAYOUT_DESTINATION", "").strip()
-BACHS_ENV = os.environ.get("BACHS_ENV", "").strip().lower()
-BACHS_API_BASE = (
-    "https://sandbox-api.bachs.io"
-    if (BACHS_ENV == "sandbox" or BACHS_API_KEY.startswith("sk_sandbox_"))
-    else "https://api.bachs.io"
-)
+PAYSTACK_SECRET_KEY = os.environ.get("PAYSTACK_SECRET_KEY", "").strip()
+PAYSTACK_PUBLIC_KEY = os.environ.get("PAYSTACK_PUBLIC_KEY", "").strip()
+PAYSTACK_ENABLED = bool(PAYSTACK_SECRET_KEY)
+PAYSTACK_TEST_MODE = PAYSTACK_SECRET_KEY.startswith("sk_test_")
 
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
 RESEND_FROM_EMAIL = os.environ.get("RESEND_FROM_EMAIL", "QuadDrop OAU <onboarding@resend.dev>").strip()

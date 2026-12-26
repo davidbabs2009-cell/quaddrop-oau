@@ -1691,9 +1691,10 @@ function renderRequestDetailSheet(detail) {
   }
 }
 
-/* Wallet Top-Up / Withdraw Modal */
+/* Wallet Top-Up (Paystack Checkout) / Bank Withdraw Modal */
 function openWalletActionModal(mode) {
   const isTopup = mode === "topup";
+  const usePaystack = Boolean(state.meta?.paystack_enabled || state.meta?.production_mode);
   openModal(`
     <div class="modal-header">
       <h2 class="modal-title">${isTopup ? "Add Money to Wallet (₦)" : "Withdraw to Bank / OPay"}</h2>
@@ -1709,22 +1710,57 @@ function openWalletActionModal(mode) {
 
       <div class="field">
         <label>Amount (₦)</label>
-        <input class="input" name="amount_ngn" type="number" min="500" step="500" value="5000" required />
+        <input class="input" name="amount_ngn" type="number" min="500" step="100" value="5000" required />
       </div>
 
-      <div class="field">
-        <label>${isTopup ? "Pay Using" : "Send To"}</label>
-        <select class="select" name="${isTopup ? "provider" : "bank_label"}">
-          <option value="OPay">OPay Instant</option>
-          <option value="PalmPay">PalmPay</option>
-          <option value="Paystack Transfer">Bank Transfer (Paystack)</option>
-          <option value="Kuda Bank">Kuda Microfinance Bank</option>
-          <option value="GTBank / Access Bank">GTBank / Access Bank</option>
-        </select>
-      </div>
+      ${
+        isTopup
+          ? usePaystack
+            ? `<div class="safe-box" style="margin-bottom:14px;">
+                 🔒 Secured by <strong>Paystack</strong> — pay instantly with <strong>Bank Transfer, OPay, Debit Card, or USSD</strong>. Your QuadDrop wallet credits automatically.
+               </div>`
+            : `<div class="field">
+                 <label>Pay Using (Dev Demo Mode)</label>
+                 <select class="select" name="provider">
+                   <option value="OPay">OPay Instant</option>
+                   <option value="PalmPay">PalmPay</option>
+                   <option value="Paystack Transfer">Bank Transfer (Paystack)</option>
+                   <option value="Kuda Bank">Kuda Microfinance Bank</option>
+                   <option value="GTBank / Access Bank">GTBank / Access Bank</option>
+                 </select>
+               </div>`
+          : `<div class="field">
+               <label>Bank / Fintech</label>
+               <select class="select" name="bank_name" required>
+                 <option value="OPay">OPay</option>
+                 <option value="PalmPay">PalmPay</option>
+                 <option value="Moniepoint MFB">Moniepoint MFB</option>
+                 <option value="Kuda Bank">Kuda Bank</option>
+                 <option value="GTBank">GTBank</option>
+                 <option value="Access Bank">Access Bank</option>
+                 <option value="UBA">UBA</option>
+                 <option value="Zenith Bank">Zenith Bank</option>
+                 <option value="First Bank">First Bank</option>
+                 <option value="Fidelity Bank">Fidelity Bank</option>
+                 <option value="Wema Bank / ALAT">Wema Bank / ALAT</option>
+                 <option value="Sterling Bank">Sterling Bank</option>
+               </select>
+             </div>
+             <div class="field">
+               <label>10-Digit Account Number</label>
+               <input class="input ui-money" name="account_number" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required placeholder="e.g. 8012345678" />
+             </div>
+             <div class="field">
+               <label>Account Name</label>
+               <input class="input" name="account_name" required minlength="2" maxlength="100" value="${esc(state.user?.full_name || "")}" placeholder="Name on your bank account" />
+             </div>
+             <div class="safe-box" style="margin-bottom:14px;">
+               Your Naira is reserved immediately and sent directly to your bank/OPay account by QuadDrop OAU.
+             </div>`
+      }
 
-      <button class="btn btn-primary btn-block" type="submit">
-        ${isTopup ? "Add Naira Now" : "Withdraw Now"}
+      <button class="btn btn-primary btn-block" id="wallet-submit-btn" type="submit">
+        ${isTopup ? (usePaystack ? "Continue to Paystack Checkout →" : "Add Naira Now") : "Request Bank Withdrawal"}
       </button>
     </form>
   `);
@@ -1739,8 +1775,23 @@ function openWalletActionModal(mode) {
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const submitBtn = document.getElementById("wallet-submit-btn");
     const payload = Object.fromEntries(new FormData(form));
+    submitBtn.disabled = true;
     try {
+      if (isTopup && usePaystack) {
+        submitBtn.textContent = "Opening Paystack…";
+        const res = await api("/api/payments/paystack/init", {
+          method: "POST",
+          body: JSON.stringify({ amount_ngn: Number(payload.amount_ngn) }),
+        });
+        if (res.authorization_url) {
+          window.location.href = res.authorization_url;
+          return;
+        }
+        throw new Error("Could not open Paystack checkout.");
+      }
+
       const res = await api(isTopup ? "/api/wallet/topup" : "/api/wallet/withdraw", {
         method: "POST",
         body: JSON.stringify(payload),
@@ -1749,13 +1800,19 @@ function openWalletActionModal(mode) {
       toast(
         isTopup
           ? `Added ${formatNaira(payload.amount_ngn)} to your wallet!`
-          : `Sent ${formatNaira(payload.amount_ngn)} to your account!`,
+          : `Withdrawal requested (${res.reference || ""})! Sent to your bank queue.`,
         "success"
       );
       closeModal();
       await refreshAll();
     } catch (err) {
       toast(err.message, "error");
+      submitBtn.disabled = false;
+      submitBtn.textContent = isTopup
+        ? usePaystack
+          ? "Continue to Paystack Checkout →"
+          : "Add Naira Now"
+        : "Request Bank Withdrawal";
     }
   });
 }
@@ -2271,6 +2328,22 @@ async function init() {
       return;
     }
     await Promise.all([loadRadar(), loadMyRuns()]);
+    const psRef = urlParams.get("paystack_ref") || urlParams.get("reference") || urlParams.get("trxref");
+    if (psRef && state.user) {
+      try {
+        const vr = await api("/api/payments/paystack/verify", {
+          method: "POST",
+          body: JSON.stringify({ reference: psRef }),
+        });
+        if (vr.user) state.user = vr.user;
+        toast(`✓ ${formatNaira(vr.amount_ngn)} credited to your wallet via Paystack!`, "success");
+        state.activeTab = "wallet";
+        await loadWallet();
+      } catch (err) {
+        toast(err.message, "error");
+      }
+      window.history.replaceState({}, "", window.location.pathname);
+    }
     renderCurrentTab();
   } catch (err) {
     toast("Could not connect to QuadDrop OAU server.", "error");

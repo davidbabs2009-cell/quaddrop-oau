@@ -1,5 +1,6 @@
 import csv
 import hashlib
+import hmac
 import io
 import json
 import mimetypes
@@ -105,6 +106,73 @@ def hash_otp(code: str) -> str:
 
 def generate_otp() -> str:
     return f"{secrets.randbelow(900000) + 100000}"
+
+
+def paystack_api_call(method: str, endpoint: str, payload: dict | None = None) -> dict:
+    if not db.PAYSTACK_SECRET_KEY:
+        raise APIError(503, "Paystack is not configured yet. Add PAYSTACK_SECRET_KEY in Vercel settings.")
+    url = f"https://api.paystack.co{endpoint}"
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={
+            "Authorization": f"Bearer {db.PAYSTACK_SECRET_KEY}",
+            "Content-Type": "application/json",
+            "User-Agent": "QuadDrop-OAU/1.0",
+        },
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode("utf-8", errors="replace")
+        try:
+            err_msg = json.loads(raw).get("message") or raw
+        except Exception:
+            err_msg = raw
+        raise APIError(502, f"Paystack error: {err_msg[:180]}")
+    except Exception as e:
+        raise APIError(502, f"Could not reach Paystack: {e}")
+
+
+def credit_payment_intent(conn, reference: str, paid_kobo: int, channel: str = "Paystack") -> tuple[bool, dict | None]:
+    intent = conn.execute(
+        "SELECT * FROM payment_intents WHERE reference = ?", (reference,)
+    ).fetchone()
+    if not intent:
+        return False, None
+    if intent["status"] == "completed":
+        return False, dict(intent)
+    expected_kobo = int(intent["amount_ngn"]) * 100
+    if int(paid_kobo) < expected_kobo:
+        return False, dict(intent)
+
+    ts = db.now_ts()
+    conn.execute(
+        "UPDATE payment_intents SET status = 'completed', completed_at = ? WHERE id = ? AND status = 'pending'",
+        (ts, intent["id"]),
+    )
+    check = conn.execute("SELECT status FROM payment_intents WHERE id = ?", (intent["id"],)).fetchone()
+    if not check or check["status"] != "completed":
+        return False, dict(intent)
+
+    amt = int(intent["amount_ngn"])
+    conn.execute(
+        "UPDATE users SET wallet_balance_ngn = wallet_balance_ngn + ? WHERE id = ?",
+        (amt, intent["user_id"]),
+    )
+    ch_label = f"Paystack ({channel})" if channel and channel.lower() != "paystack" else "Paystack"
+    conn.execute(
+        """
+        INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+        VALUES (?, NULL, 'topup', ?, ?, ?, ?)
+        """,
+        (intent["user_id"], amt, f"Wallet top-up ({reference})", ch_label, ts),
+    )
+    updated = conn.execute("SELECT * FROM payment_intents WHERE id = ?", (intent["id"],)).fetchone()
+    return True, dict(updated)
 
 
 def send_resend_email(to_email: str, subject: str, html_body: str) -> bool:
@@ -473,6 +541,9 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     "free_launch_month": db.FREE_LAUNCH_MONTH,
                     "top_referrer_slots": db.TOP_REFERRER_SLOTS,
                     "email_otp_enabled": bool(db.RESEND_API_KEY),
+                    "paystack_enabled": db.PAYSTACK_ENABLED,
+                    "paystack_public_key": db.PAYSTACK_PUBLIC_KEY,
+                    "paystack_test_mode": db.PAYSTACK_TEST_MODE,
                     "pricing": {
                         "seller_pass_ngn": db.SELLER_PASS_PRICE_NGN,
                         "seller_pass_days": db.SELLER_PASS_DAYS,
@@ -657,6 +728,9 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                 open_disputes = conn.execute(
                     "SELECT COUNT(*) AS c FROM disputes WHERE status = 'open'"
                 ).fetchone()["c"]
+                pending_payouts = conn.execute(
+                    "SELECT COUNT(*) AS c FROM payout_requests WHERE status = 'pending'"
+                ).fetchone()["c"]
                 total_withdrawn = conn.execute(
                     "SELECT COALESCE(SUM(amount_ngn), 0) AS s FROM admin_withdrawals WHERE status != 'failed'"
                 ).fetchone()["s"]
@@ -690,6 +764,9 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     "active_sellers": active_sellers,
                     "paid_orders": paid_orders,
                     "open_disputes": open_disputes,
+                    "pending_payouts": pending_payouts,
+                    "paystack_enabled": db.PAYSTACK_ENABLED,
+                    "paystack_test_mode": db.PAYSTACK_TEST_MODE,
                     "database_engine": db.DATABASE_ENGINE,
                     "production_mode": db.PRODUCTION_MODE,
                     "free_launch_month": db.FREE_LAUNCH_MONTH,
@@ -697,6 +774,20 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     "recent": [dict(r) for r in recent],
                 },
             )
+
+        if path == "/api/admin/payouts":
+            with db.get_conn() as conn:
+                self.require_admin(conn)
+                rows = conn.execute(
+                    """
+                    SELECT pr.*, u.full_name AS student_name, u.email AS student_email, u.matric_no
+                    FROM payout_requests pr
+                    JOIN users u ON u.id = pr.user_id
+                    ORDER BY CASE pr.status WHEN 'pending' THEN 1 ELSE 2 END, pr.created_at DESC
+                    LIMIT 100
+                    """
+                ).fetchall()
+            return self.send_json(200, {"payouts": [dict(r) for r in rows]})
 
         if path == "/api/admin/disputes":
             with db.get_conn() as conn:
@@ -865,6 +956,15 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                     """,
                     (user["id"],),
                 ).fetchone()["total"]
+                payouts = conn.execute(
+                    """
+                    SELECT * FROM payout_requests
+                    WHERE user_id = ?
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT 20
+                    """,
+                    (user["id"],),
+                ).fetchall()
                 return self.send_json(
                     200,
                     {
@@ -872,12 +972,42 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                         "held_balance_ngn": user["held_balance_ngn"],
                         "total_earned_ngn": earned,
                         "transactions": [dict(t) for t in txs],
+                        "payout_requests": [dict(p) for p in payouts],
                     },
                 )
 
         raise APIError(404, "API endpoint not found.")
 
     def handle_api_post(self, path: str):
+        # Paystack Webhook: server-to-server, verified by HMAC-SHA512 over raw body bytes
+        if path == "/api/payments/paystack/webhook":
+            if not db.PAYSTACK_SECRET_KEY:
+                raise APIError(503, "Paystack webhook secret not configured.")
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            if length <= 0 or length > 500_000:
+                raise APIError(400, "Invalid webhook payload size.")
+            raw_bytes = self.rfile.read(length)
+            sig = (self.headers.get("X-Paystack-Signature") or "").strip().lower()
+            expected_sig = hmac.new(
+                db.PAYSTACK_SECRET_KEY.encode("utf-8"), raw_bytes, hashlib.sha512
+            ).hexdigest().lower()
+            if not sig or not secrets.compare_digest(sig, expected_sig):
+                raise APIError(401, "Invalid Paystack signature.")
+            try:
+                event_obj = json.loads(raw_bytes.decode("utf-8"))
+            except Exception:
+                raise APIError(400, "Invalid JSON webhook body.")
+            if event_obj.get("event") == "charge.success":
+                data = event_obj.get("data") or {}
+                ref = str(data.get("reference") or "").strip()
+                paid_kobo = int(data.get("amount") or 0)
+                channel = str(data.get("channel") or "Paystack").strip()
+                currency = str(data.get("currency") or "NGN").upper()
+                if ref and currency == "NGN" and paid_kobo > 0:
+                    with db.get_conn() as conn:
+                        credit_payment_intent(conn, ref, paid_kobo, channel)
+            return self.send_json(200, {"ok": True})
+
         self.enforce_same_origin()
         max_len = 16_384 if path in ("/api/waitlist", "/api/auth/login", "/api/auth/signup") else 2_500_000
         body = self.read_json_body(max_bytes=max_len)
@@ -1958,7 +2088,158 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                 )
                 return self.send_json(201, {"ok": True})
 
+        if path == "/api/payments/paystack/init":
+            try:
+                amount = int(body.get("amount_ngn", 0))
+            except (TypeError, ValueError):
+                raise APIError(400, "Enter a valid whole Naira amount.")
+            if amount < 500 or amount > 500000:
+                raise APIError(400, "Top-up must be between ₦500 and ₦500,000.")
+            with db.get_conn() as conn:
+                user = self.get_current_user(conn, required=True)
+                if not check_rate_limit(conn, "ps_init", f"{client_ip}:{user['id']}", max_hits=10, window_secs=900):
+                    raise APIError(429, "Too many payment attempts. Wait a few minutes.")
+                record_rate_hit(conn, "ps_init", f"{client_ip}:{user['id']}")
+                ref = f"QD-PS-{secrets.token_hex(6).upper()}"
+                req_host = (
+                    self.headers.get("X-Forwarded-Host")
+                    or self.headers.get("Host")
+                    or "quaddrop-oau.vercel.app"
+                ).split(",")[0].strip()
+                scheme = "https" if self.is_https() else "http"
+                callback_url = f"{scheme}://{req_host}/app?paystack_ref={ref}"
+                ps_resp = paystack_api_call(
+                    "POST",
+                    "/transaction/initialize",
+                    {
+                        "email": user["email"],
+                        "amount": amount * 100,
+                        "currency": "NGN",
+                        "reference": ref,
+                        "callback_url": callback_url,
+                        "channels": ["card", "bank", "ussd", "bank_transfer", "mobile_money"],
+                        "metadata": {
+                            "user_id": user["id"],
+                            "full_name": user["full_name"],
+                            "source": "quaddrop_oau_wallet",
+                        },
+                    },
+                )
+                if not ps_resp.get("status") or not ps_resp.get("data"):
+                    raise APIError(502, ps_resp.get("message") or "Could not start Paystack checkout.")
+                pdata = ps_resp["data"]
+                auth_url = str(pdata.get("authorization_url") or "")
+                access_code = str(pdata.get("access_code") or "")
+                conn.execute(
+                    """
+                    INSERT INTO payment_intents (
+                        reference, user_id, amount_ngn, provider, bachs_session_id,
+                        checkout_url, status, created_at
+                    ) VALUES (?, ?, ?, 'Paystack', ?, ?, 'pending', ?)
+                    """,
+                    (ref, user["id"], amount, access_code, auth_url, db.now_ts()),
+                )
+            return self.send_json(
+                201,
+                {
+                    "reference": ref,
+                    "authorization_url": auth_url,
+                    "access_code": access_code,
+                    "amount_ngn": amount,
+                },
+            )
+
+        if path == "/api/payments/paystack/verify":
+            ref = str(body.get("reference", "")).strip()[:64]
+            if not ref or not re.fullmatch(r"[A-Za-z0-9_-]+", ref):
+                raise APIError(400, "Invalid payment reference.")
+            with db.get_conn() as conn:
+                user = self.get_current_user(conn, required=True)
+                intent = conn.execute(
+                    "SELECT * FROM payment_intents WHERE reference = ? AND user_id = ?",
+                    (ref, user["id"]),
+                ).fetchone()
+                if not intent:
+                    raise APIError(404, "Payment reference not found.")
+                if intent["status"] == "completed":
+                    fresh = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+                    return self.send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "already_credited": True,
+                            "amount_ngn": intent["amount_ngn"],
+                            "user": db.serialize_user(fresh),
+                        },
+                    )
+            ps_resp = paystack_api_call("GET", f"/transaction/verify/{ref}")
+            pdata = ps_resp.get("data") or {}
+            if not ps_resp.get("status") or pdata.get("status") != "success":
+                raise APIError(400, f"Payment not completed yet (status: {pdata.get('status', 'unknown')}).")
+            if str(pdata.get("currency") or "").upper() != "NGN":
+                raise APIError(400, "Unsupported payment currency.")
+            paid_kobo = int(pdata.get("amount") or 0)
+            channel = str(pdata.get("channel") or "Paystack")
+            with db.get_conn() as conn:
+                credited, updated_intent = credit_payment_intent(conn, ref, paid_kobo, channel)
+                fresh = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+            return self.send_json(
+                200,
+                {
+                    "ok": True,
+                    "already_credited": not credited,
+                    "amount_ngn": updated_intent["amount_ngn"] if updated_intent else paid_kobo // 100,
+                    "user": db.serialize_user(fresh),
+                },
+            )
+
+        m = re.fullmatch(r"/api/admin/payouts/(\d+)/process", path)
+        if m:
+            payout_id = int(m.group(1))
+            action = str(body.get("action", "")).strip()
+            note = str(body.get("admin_note", "")).strip()[:240]
+            if action not in ("mark_paid", "reject"):
+                raise APIError(400, "Action must be 'mark_paid' or 'reject'.")
+            ts = db.now_ts()
+            with db.get_conn() as conn:
+                self.require_admin(conn)
+                prow = conn.execute("SELECT * FROM payout_requests WHERE id = ?", (payout_id,)).fetchone()
+                if not prow:
+                    raise APIError(404, "Withdrawal request not found.")
+                if prow["status"] != "pending":
+                    raise APIError(400, "Withdrawal request has already been processed.")
+                if action == "mark_paid":
+                    conn.execute(
+                        "UPDATE payout_requests SET status = 'paid', admin_note = ?, processed_at = ? WHERE id = ?",
+                        (note or "Paid by Founder Admin", ts, payout_id),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE payout_requests SET status = 'rejected', admin_note = ?, processed_at = ? WHERE id = ?",
+                        (note or "Rejected & refunded to wallet", ts, payout_id),
+                    )
+                    conn.execute(
+                        "UPDATE users SET wallet_balance_ngn = wallet_balance_ngn + ? WHERE id = ?",
+                        (prow["amount_ngn"], prow["user_id"]),
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
+                        VALUES (?, NULL, 'refund', ?, ?, 'Withdrawal Refund', ?)
+                        """,
+                        (
+                            prow["user_id"],
+                            prow["amount_ngn"],
+                            f"Withdrawal refunded ({prow['reference']}): {note or 'Invalid account details'}",
+                            ts,
+                        ),
+                    )
+                fresh_p = conn.execute("SELECT * FROM payout_requests WHERE id = ?", (payout_id,)).fetchone()
+            return self.send_json(200, {"ok": True, "payout": dict(fresh_p)})
+
         if path == "/api/wallet/topup":
+            if db.PRODUCTION_MODE:
+                raise APIError(403, "Demo top-ups are disabled in Production. Use Paystack Checkout.")
             try:
                 amount = int(body.get("amount_ngn", 0))
             except (TypeError, ValueError):
@@ -1988,27 +2269,43 @@ class QuadDropHandler(BaseHTTPRequestHandler):
                 amount = int(body.get("amount_ngn", 0))
             except (TypeError, ValueError):
                 raise APIError(400, "Enter a valid Naira amount.")
-            bank_label = str(body.get("bank_label", "OPay / Bank Transfer")).strip() or "OPay / Bank Transfer"
+            bank_name = str(body.get("bank_name") or body.get("bank_label") or "OPay").strip()[:80]
+            account_number = re.sub(r"\D", "", str(body.get("account_number", "")))[:12]
+            account_name = str(body.get("account_name", "")).strip()[:100]
             if amount < 500:
                 raise APIError(400, "Minimum withdrawal is ₦500.")
+            if db.PRODUCTION_MODE and (len(account_number) != 10 or len(account_name) < 2):
+                raise APIError(400, "Enter your 10-digit Nigerian bank/OPay account number and account name.")
             with db.get_conn() as conn:
                 user = self.get_current_user(conn, required=True)
                 if user["wallet_balance_ngn"] < amount:
                     raise APIError(400, "Insufficient available Naira balance.")
                 ts = db.now_ts()
+                ref = f"QD-WD-{secrets.token_hex(4).upper()}"
+                acc_num_save = account_number or "0000000000"
+                acc_name_save = account_name or user["full_name"]
                 conn.execute(
                     "UPDATE users SET wallet_balance_ngn = wallet_balance_ngn - ? WHERE id = ?",
                     (amount, user["id"]),
                 )
                 conn.execute(
                     """
+                    INSERT INTO payout_requests (
+                        reference, user_id, amount_ngn, bank_name, account_number,
+                        account_name, status, bachs_payout_id, admin_note, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, 'pending', '', '', ?)
+                    """,
+                    (ref, user["id"], amount, bank_name, acc_num_save, acc_name_save, ts),
+                )
+                conn.execute(
+                    """
                     INSERT INTO wallet_transactions (user_id, request_id, tx_type, amount_ngn, note, provider, created_at)
                     VALUES (?, NULL, 'withdraw', ?, ?, ?, ?)
                     """,
-                    (user["id"], -amount, f"Withdrawn to {bank_label}", bank_label, ts),
+                    (user["id"], -amount, f"Withdrawal requested ({ref}) -> {bank_name} {acc_num_save}", bank_name, ts),
                 )
                 fresh = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
-                return self.send_json(200, {"user": db.serialize_user(fresh)})
+                return self.send_json(200, {"user": db.serialize_user(fresh), "reference": ref})
 
         raise APIError(404, "API endpoint not found.")
 
